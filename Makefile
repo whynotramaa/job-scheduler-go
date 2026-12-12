@@ -28,7 +28,7 @@ chaos-sweep: build
 	JOBSCHED_ALLOW_CHAOS=1 $(GO) run ./cmd/chaos sweep --bin $(BIN) --runs 50 --duration 60s --out chaos-out
 
 bench:
-	$(GO) run -tags bench ./cmd/bench --out docs/bench-results
+	$(GO) run -tags bench ./cmd/bench run --out bench-out
 
 up:
 	$(COMPOSE) up -d --build

@@ -2,3 +2,4 @@
 /chaos-out/
 *.test
 *.out
+/bench-out/
