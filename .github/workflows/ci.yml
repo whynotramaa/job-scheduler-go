@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: bufbuild/buf-action@v1
+        with:
+          version: 1.76.0
+          setup_only: true
+      - name: buf lint
+        run: buf lint
+      - name: buf breaking
+        run: |
+          if git rev-parse --verify -q origin/main >/dev/null; then
+            buf breaking --against '.git#branch=origin/main'
+          else
+            echo "no main branch yet, skipping"
+          fi
+      - name: generated code is current
+        run: |
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2
+          buf generate
+          git diff --exit-code gen/
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+      - run: go vet ./... && go vet -tags bench ./...
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: e2e
+        run: go test -race -count=1 ./...
+
+  chaos-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: smoke seeds and regression schedules
+        env:
+          JOBSCHED_CHAOS: "1"
+          JOBSCHED_CHAOS_SEEDS: "1 2 3"
+        run: go test -count=1 -timeout 25m -v ./test/chaos/
+
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: jobsched:ci
