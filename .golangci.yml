@@ -1,0 +1,43 @@
+version: "2"
+run:
+  timeout: 5m
+  build-tags: [bench]
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - revive
+    - gosec
+    - errorlint
+    - contextcheck
+    - noctx
+    - unparam
+    - prealloc
+    - gocritic
+    - misspell
+    - ineffassign
+    - unused
+  settings:
+    revive:
+      rules:
+        # Doc comments are kept rare on purpose; see docs/decisions.md (D-01).
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+    gosec:
+      excludes:
+        - G104
+  exclusions:
+    generated: strict
+    paths:
+      - gen/
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/whynotramaa/jobsched]

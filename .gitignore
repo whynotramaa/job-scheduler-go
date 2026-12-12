@@ -1,0 +1,4 @@
+/bin/
+/chaos-out/
+*.test
+*.out

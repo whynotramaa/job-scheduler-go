@@ -1,0 +1,195 @@
+syntax = "proto3";
+
+package jobsched.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/whynotramaa/jobsched/gen/jobsched/v1;jobschedv1";
+
+service SchedulerService {
+  rpc SubmitJob(SubmitJobRequest) returns (SubmitJobResponse);
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+  rpc RequeueDead(RequeueDeadRequest) returns (RequeueDeadResponse);
+  rpc UpsertSchedule(UpsertScheduleRequest) returns (UpsertScheduleResponse);
+  rpc SetScheduleEnabled(SetScheduleEnabledRequest) returns (SetScheduleEnabledResponse);
+}
+
+service WorkerService {
+  rpc Claim(ClaimRequest) returns (ClaimResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Complete(CompleteRequest) returns (CompleteResponse);
+  rpc Fail(FailRequest) returns (FailResponse);
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+}
+
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_READY = 1;
+  JOB_STATE_RUNNING = 2;
+  JOB_STATE_SUCCEEDED = 3;
+  JOB_STATE_DEAD = 4;
+  JOB_STATE_CANCELLED = 5;
+}
+
+enum AttemptOutcome {
+  ATTEMPT_OUTCOME_UNSPECIFIED = 0; // still open
+  ATTEMPT_OUTCOME_SUCCEEDED = 1;
+  ATTEMPT_OUTCOME_FAILED = 2;
+  ATTEMPT_OUTCOME_RELEASED = 3;
+  ATTEMPT_OUTCOME_EXPIRED = 4;
+}
+
+message Job {
+  int64 id = 1;
+  string queue = 2;
+  string kind = 3;
+  bytes payload = 4; // JSON
+  JobState state = 5;
+  google.protobuf.Timestamp run_at = 6;
+  int32 attempt = 7;
+  int32 max_attempts = 8;
+  int64 fence = 9;
+  string last_error = 10;
+  bytes result = 11; // JSON
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp finished_at = 13;
+  int64 schedule_id = 14;
+  google.protobuf.Timestamp fire_at = 15;
+}
+
+message Attempt {
+  int64 fence = 1;
+  string worker = 2;
+  google.protobuf.Timestamp claimed_at = 3;
+  AttemptOutcome outcome = 4;
+  google.protobuf.Timestamp settled_at = 5;
+}
+
+message JobRef {
+  int64 id = 1;
+  int64 fence = 2;
+}
+
+message SubmitJobRequest {
+  string queue = 1;
+  string kind = 2;
+  bytes payload = 3;
+  google.protobuf.Timestamp run_at = 4; // optional, default now
+  int32 max_attempts = 5; // 0 means server default
+  string idempotency_key = 6; // optional
+}
+
+message SubmitJobResponse {
+  Job job = 1;
+  bool deduplicated = 2;
+}
+
+message GetJobRequest {
+  int64 id = 1;
+}
+
+message GetJobResponse {
+  Job job = 1;
+  repeated Attempt attempts = 2;
+}
+
+message CancelJobRequest {
+  int64 id = 1;
+}
+
+message CancelJobResponse {}
+
+message RequeueDeadRequest {
+  repeated int64 ids = 1;
+}
+
+message RequeueDeadResponse {
+  repeated int64 requeued = 1;
+  repeated int64 skipped = 2;
+}
+
+message UpsertScheduleRequest {
+  string name = 1;
+  string queue = 2;
+  string kind = 3;
+  bytes payload = 4;
+  int32 max_attempts = 5;
+  int32 interval_seconds = 6;
+  google.protobuf.Timestamp next_fire_at = 7; // optional
+  string missed_policy = 8; // skip | fire_once | catch_up
+}
+
+message UpsertScheduleResponse {
+  int64 id = 1;
+}
+
+message SetScheduleEnabledRequest {
+  string name = 1;
+  bool enabled = 2;
+}
+
+message SetScheduleEnabledResponse {}
+
+message ClaimRequest {
+  string worker_id = 1;
+  repeated string queues = 2; // priority order
+  int32 max_jobs = 3;
+  google.protobuf.Duration wait = 4;
+}
+
+message ClaimedJob {
+  int64 id = 1;
+  string queue = 2;
+  string kind = 3;
+  bytes payload = 4;
+  int64 fence = 5;
+  int32 attempt = 6;
+  int32 max_attempts = 7;
+}
+
+message ClaimResponse {
+  repeated ClaimedJob jobs = 1;
+  google.protobuf.Duration lease = 2;
+}
+
+message HeartbeatRequest {
+  string worker_id = 1;
+  repeated JobRef jobs = 2;
+}
+
+message HeartbeatResponse {
+  repeated JobRef lost = 1;
+  google.protobuf.Duration lease = 2;
+}
+
+message CompleteRequest {
+  string worker_id = 1;
+  JobRef job = 2;
+  bytes result = 3;
+}
+
+message CompleteResponse {
+  bool replayed = 1;
+}
+
+message FailRequest {
+  string worker_id = 1;
+  JobRef job = 2;
+  string error = 3;
+  bool permanent = 4;
+}
+
+message FailResponse {
+  bool replayed = 1;
+}
+
+message ReleaseRequest {
+  string worker_id = 1;
+  JobRef job = 2;
+}
+
+message ReleaseResponse {
+  bool replayed = 1;
+}
