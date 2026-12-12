@@ -1,0 +1,4 @@
+bin
+chaos-out
+.git
+deploy/grafana

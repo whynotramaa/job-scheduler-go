@@ -1,0 +1,29 @@
+groups:
+  - name: jobsched
+    rules:
+      - alert: JobschedInvariantViolation
+        expr: sum(increase(sched_invariant_violations_total[5m])) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: An invariant was violated. This is a bug; see the schedulerd error log.
+
+      - alert: JobschedDeadJobsGrowing
+        expr: sum by (queue) (increase(sched_dead_total[15m])) > 10
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Queue {{ $labels.queue }} is moving jobs to dead."
+
+      - alert: JobschedDispatchDelayHigh
+        expr: histogram_quantile(0.99, sum by (le, queue) (rate(sched_dispatch_delay_seconds_bucket[5m]))) > 30
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "p99 dispatch delay on {{ $labels.queue }} is above 30s."
+
+      - alert: JobschedLeaseExpiriesSustained
+        expr: sum by (queue) (rate(sched_lease_expired_total[10m])) > 0.1
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Leases keep expiring on {{ $labels.queue }}: workers are dying, freezing or overloaded."
