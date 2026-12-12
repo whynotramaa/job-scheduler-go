@@ -1,0 +1,125 @@
+# Benchmarks
+
+Every number here was produced by `make bench` (`go run -tags bench ./cmd/bench run`), 3 repetitions per point, reported as median (min–max). The raw report is reproduced below unchanged apart from ordering. These are numbers from a small 4-core VM with PostgreSQL in Docker on an overlay filesystem. Read them as relative, not as a ceiling.
+
+## What the numbers say
+
+- **PostgreSQL is the bottleneck, as expected.** Throughput tops out near 2,800 jobs/s with one schedulerd (E1). Adding schedulerd instances lowers it (E5: 2,764, then 2,370, then 2,165 jobs/s), because on 4 cores the extra pools only add connections contending for the same CPU and row locks. On this machine more schedulerd instances buy availability, not throughput.
+- **Claim batching pays off up to about 10 to 50.** Batch 10 gives 1.7x the throughput of batch 1 at lower DB CPU (E2). Batch 200 is worse and much noisier, because one claimer holds many rows while others find little to take.
+- **Heartbeat batching cuts RPCs about 90x and DB CPU about 11x** (E3). It does not cut row writes: every running job's lease is still updated once per round, so DB writes/s are similar in both modes. The per-job mode wrote slightly less because it fell behind its own schedule (373 of a target 400 RPCs/s).
+- **Recovery after `kill -9` is the lease, minus the time already elapsed** (E4). It was killed 1 s after its jobs were running, so recovery comes in at about the lease minus 1 s. There were no false expiries at any lease length under a 200 ms job load, so the 30 s default could be lowered for faster recovery without false expiries on this workload.
+- **Overload degrades throughput.** At twice nominal capacity, completions drop to 1,023/s, 64% of nominal 1,600/s, and dispatch p99 climbs to 13.5 s as the ready queue grows by about 2,180 jobs/s (E7). Submission has no backpressure: the queue absorbs the excess, and claims slow as the backlog grows. Submission-side rate limiting is out of scope for the brief.
+- **Idle long-polling costs about 4 statements/s per idle worker** (E9), from the 250 ms hub tick re-running each waiter's claim. Wake-up latency stays at about 1.4 ms because local submits notify the hub directly. See D-14 in `decisions.md`.
+- **The `attempts` row costs about 13% of raw claim throughput** (E10: 39,733 against 45,527 claims/s). The WAL-per-claim difference is too noisy to read: the disabled build's range (687 to 963 B) contains the normal build's 914 B.
+
+## Reproducing
+
+```sh
+make bench                                            # all experiments, 3 reps, report in bench-out/report.md
+go run -tags bench ./cmd/bench run --exp E1,E4 --reps 1 --out /tmp/b
+```
+
+The bench binary starts its own PostgreSQL 18 container and runs schedulerd and workers in-process, except E4, which runs a worker subprocess so it can be killed with `SIGKILL`.
+
+## Environment
+
+| | |
+|---|---|
+| Date | 2026-12-12 |
+| CPU | Intel(R) Xeon(R) Processor @ 2.30GHz, 4 logical cores |
+| RAM | 15.7 GiB |
+| Disk | /dev/vda 252G (PostgreSQL data on the container overlay filesystem) |
+| OS | Ubuntu 24.04.5 LTS, kernel 6.18.44-fc-v1607 |
+| Go | go1.27.5 |
+| PostgreSQL | 18.7 in Docker |
+| Non-default PG settings | application_name=psql, autovacuum_worker_slots=16, DateStyle=ISO, MDY, default_text_search_config=pg_catalog.english, dynamic_shared_memory_type=posix, listen_addresses=*, log_timezone=UTC, max_connections=400, max_wal_size=1024, min_wal_size=80, shared_buffers=131072, shared_preload_libraries=pg_stat_statements, synchronous_commit=on, TimeZone=UTC |
+| Processes | PostgreSQL in one container; schedulerd and workers in-process in the bench binary, talking gRPC over loopback TCP |
+
+## E1 Throughput scaling
+
+One schedulerd, workers with 8 slots each, noop handler. Throughput is the drain rate of a 10000-job backlog. Dispatch delay is measured afterwards under an open-loop submit at half the measured throughput for 10 s. Median (min–max) of 3 runs.
+
+| Workers | Jobs/s | Dispatch p50 | Dispatch p99 |
+|---|---|---|---|
+| 1 | 1796 (1746–1960) | 0.9 ms (0.6–1.0) | 4.1 ms (3.6–29.2) |
+| 4 | 2425 (2242–2471) | 1.1 ms (0.9–1.1) | 4.6 ms (3.6–5.1) |
+| 16 | 2790 (2513–3281) | 2.3 ms (2.0–2.9) | 7.8 ms (5.9–72.3) |
+| 64 | 2530 (2317–2741) | 2.3 ms (2.2–2.3) | 7.4 ms (6.4–7.5) |
+
+## E2 Claim batching
+
+8 raw claim loops, each claiming `max_jobs = batch` and completing every job one RPC at a time. Jobs/s is the drain rate of a 10000-job backlog. DB CPU is the mean of `docker stats` samples for the PostgreSQL container during the drain (100% = one core). p99 dispatch delay is under a 500/s open-loop submit with the same loops polling every 5 ms when empty. Median (min–max) of 3 runs.
+
+| Batch | Jobs/s | DB CPU | Dispatch p99 |
+|---|---|---|---|
+| 1 | 1750 (1596–1957) | 137% (132–153) | 8.3 ms (4.4–15.1) |
+| 10 | 3003 (2883–3039) | 116% (114–119) | 2.9 ms (2.5–3.0) |
+| 50 | 2984 (2837–3537) | 120% (111–151) | 2.8 ms (2.6–3.4) |
+| 200 | 2415 (799–2567) | 98% (47–120) | 6.4 ms (3.1–14.6) |
+
+## E3 Heartbeat batching
+
+400 running jobs spread over 4 workers, lease 3 s, so one heartbeat round per second. Measured over a 15 s window. DB writes/s is the delta of `tup_inserted + tup_updated + tup_deleted` in `pg_stat_database`. Median (min–max) of 3 runs.
+
+| Mode | Heartbeat RPCs/s | DB writes/s | DB CPU |
+|---|---|---|---|
+| per-job | 373 (354–373) | 370 (370–373) | 22.6% (17.9–23.0) |
+| per-worker batch | 4 (4–4) | 433 (393–453) | 2.0% (1.8–3.0) |
+
+## E4 Lease length
+
+Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery is the time from the kill until the last of them is claimed again by a surviving worker (reaper interval 1 s). False expiries: lease expiries during a 20 s run of 2,000 jobs of 200 ms on 16 workers with 8 slots, with no faults injected. Median (min–max) of 3 runs.
+
+| Lease | Recovery after kill -9 | False expiries under load |
+|---|---|---|
+| 5s | 4.1 s (4.0–4.2) | 0 (0–0) |
+| 15s | 14.1 s (14.0–14.1) | 0 (0–0) |
+| 30s | 29.6 s (29.6–29.6) | 0 (0–0) |
+| 1m0s | 59.3 s (59.2–60.0) | 0 (0–0) |
+
+## E5 Scheduler fan-out
+
+16 workers with 8 slots each, round-robin across the schedulerd instances, each instance with its own 20-connection pool. Drain of a 10000-job noop backlog. Claim latency is the mean of `sched_claim_duration_seconds` across instances, as a proxy for row-lock contention. Median (min–max) of 3 runs.
+
+| schedulerd instances | Jobs/s | Mean claim statement |
+|---|---|---|
+| 1 | 2764 (2724–2919) | 16.99 ms (15.92–17.44) |
+| 2 | 2370 (2367–2732) | 19.21 ms (16.82–19.39) |
+| 4 | 2165 (1951–2398) | 18.34 ms (16.83–21.98) |
+
+## E7 Overload
+
+4 workers with 8 slots and a 20 ms sleep handler, so a nominal capacity of 1,600 jobs/s. Submits arrive open-loop at twice that for 20 s. Growth and completions are measured between t=2 s and t=17 s. Median (min–max) of 3 runs.
+
+| Nominal capacity | Submit rate | Completions/s during overload | Ready-queue growth/s | Dispatch p99 of claimed jobs |
+|---|---|---|---|---|
+| 1600/s (1600–1600) | 3200/s | 1023 (1006–1035) | 2180 (2166–2195) | 13.50 s (13.50–13.56) |
+
+## E9 Idle long-poll
+
+One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds`. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of 3 runs.
+
+| Idle workers | DB statements/s | Pool acquire (mean) | Wake-up latency p50 |
+|---|---|---|---|
+| 0 | 6.5 (6.5–6.8) | 239 µs (189–279) | n/a |
+| 16 | 71.8 (71.8–71.8) | 310 µs (281–314) | 1.4 ms (1.4–1.6) |
+| 64 | 268.6 (268.6–268.6) | 2067 µs (1913–2243) | 1.4 ms (1.4–1.6) |
+| 256 | 1055.8 (1055.8–1056.1) | 7039 µs (7023–7947) | 1.6 ms (1.4–1.7) |
+
+## E10 Attempts table cost
+
+8 goroutines call the store's claim directly (batch 50) until a 20,000-job backlog is empty. No settlement, because the disabled build cannot settle. WAL bytes per job is the `pg_current_wal_lsn` delta divided by jobs claimed, after a CHECKPOINT. Median (min–max) of 3 runs.
+
+| Build | Claims/s | WAL bytes per claim |
+|---|---|---|
+| attempts row per claim (normal build) | 39733 (35856–40211) | 914 B (912–916) |
+| claim-time insert disabled (bench-only, breaks invariants) | 45527 (44870–48287) | 855 B (687–963) |
+
+## E6 Soak
+
+Not run. A one-hour soak was not run in this environment.
+
+## E8 Optimisation
+
+Not run. No profile-guided optimisation has been made yet, so there is no before/after pair.
+

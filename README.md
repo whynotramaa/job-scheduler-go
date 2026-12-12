@@ -127,8 +127,14 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for every experiment, the method 
 |---|---|
 | E1 throughput, 1 schedulerd, noop jobs | 1,796 jobs/s with 1 worker, 2,790 jobs/s with 16 workers (8 slots each) |
 | E1 dispatch delay at half load | p50 0.9 to 2.3 ms, p99 4.1 to 7.8 ms |
+| E2 claim batching | batch 10 gives 1.7x the throughput of batch 1 (3,003 vs 1,750 jobs/s) |
+| E3 heartbeat batching | 4 heartbeat RPCs/s instead of 373 for 400 running jobs; DB CPU 2.0% vs 22.6% |
+| E4 recovery after `kill -9` | about the lease length (4.1 s at 5 s, 29.6 s at 30 s); no false expiries at any lease |
+| E7 overload at 2x capacity | completions fall to 64% of nominal, dispatch p99 13.5 s, no backpressure |
+| E9 idle long-poll | about 4 DB statements/s per idle worker, wake-up p50 1.4 ms |
+| E10 cost of the `attempts` row | about 13% of raw claim throughput |
 
-More rows are added as the remaining experiments finish.
+Adding schedulerd instances lowered throughput on this 4-core machine (E5). The soak (E6) and an optimisation pass (E8) were not run.
 
 ## Known limitations
 
