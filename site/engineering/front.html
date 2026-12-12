@@ -1,0 +1,35 @@
+<header class="hero">
+  <div>
+    <div class="kicker">Engineering · jobsched</div>
+    <h1>A job scheduler that <em>cannot be fooled</em> by its own workers</h1>
+    <p class="lede">How we built a distributed job scheduler on Go and PostgreSQL that stays correct when workers crash, freeze, lose the network or come back from the dead. Every mechanism, every SQL statement, every decision and every number we measured, in one place.</p>
+    <div class="meta"><span>Go 1.27 · PostgreSQL 18 · gRPC · Prometheus · Grafana</span><span>16 parts · read time about 3 hours</span></div>
+  </div>
+  <div class="hero-art">{{COVER}}</div>
+</header>
+
+<section class="part front" id="how-to-read">
+<h2 id="read"><span class="sec-n" style="display:none"></span>How to read this</h2>
+<p class="lede-p">This document takes you from "what is a background job" to the point where you could rebuild jobsched from memory and defend every line of it in a design review. Nothing is skipped. When we say a choice is better, we show the number that says so, and when we have no number, we say that too.</p>
+<p>The parts follow the life of a job. We start with the problem and the promises we make (Parts I and II), then the database tables that hold the truth (III) and how the system agrees on what time it is (IV). Then a job's journey: it is submitted and claimed (V), kept alive by heartbeats (VI), and settled with a fence that stale workers cannot get past (VII). Parts VIII and IX cover waiting efficiently and recurring schedules. Part X is the worker library, XI the inside of the server, XII observability, XIII how we tested it, XIV what it costs, XV how it ships, and XVI is the field guide of traps in Go, PostgreSQL, gRPC, Docker and Grafana that interviews love.</p>
+<p>Each part opens with a small map of the whole system with the parts it touches lit in orange. Read each section's text first, then the figure, and check that you could have drawn the figure yourself. Five kinds of box interrupt the text. <em>Picture this</em> gives an everyday analogy. Plain-bordered notes carry side details. <em>Watch out</em> marks a mistake people really make. <em>Interview lens</em> phrases a question the way an interviewer would and answers it the way a strong candidate would. Green <em>Measured</em> boxes hold numbers from our own test and benchmark runs. Every part ends with a dark <em>In one breath</em> summary.</p>
+<p>The goal is concrete: you should be able to stand at a whiteboard, draw the claim, heartbeat, settle and reap flows from memory, write the SQL for each, and explain exactly which failure each line of it defends against.</p>
+
+<h2 id="larkspur"><span class="sec-n" style="display:none"></span>Meet Larkspur</h2>
+<p>Abstract systems are easy to nod along to and hard to remember, so we carry one concrete deployment through the whole document. <strong>Larkspur</strong> is a small online bookshop. When a customer pays, Larkspur's web app must send a receipt email, but it must not make the customer wait for an SMTP server, and it must never lose the receipt if a machine dies. Every night it also builds a sales report. Those two needs, "later, but certainly" and "every interval, exactly once per slot", are what jobsched exists for.</p>
+<table>
+<thead><tr><th>Setting</th><th>Value</th><th>What it controls</th></tr></thead>
+<tbody>
+<tr><td>schedulerd instances</td><td>2</td><td>API servers and background loops, both stateless</td></tr>
+<tr><td>workers</td><td>2, with 16 slots each</td><td>32 jobs can run at once</td></tr>
+<tr><td>queues</td><td><code>emails</code>, <code>reports</code></td><td>workers claim <code>emails</code> first, so receipts beat reports</td></tr>
+<tr><td>lease</td><td>30 s (default)</td><td>how long a worker owns a job without heartbeating</td></tr>
+<tr><td>heartbeat interval</td><td>10 s (lease / 3)</td><td>one batched RPC per worker</td></tr>
+<tr><td><code>max_attempts</code></td><td>5 (default)</td><td>attempts before a job is declared <code>dead</code></td></tr>
+<tr><td>backoff</td><td>base 1 s, cap 1 h, full jitter</td><td>how long a failed job waits before retrying</td></tr>
+<tr><td>the receipt job</td><td>job 42, kind <code>send_receipt</code>, payload <code>{"order": 9917}</code></td><td>the star of most examples</td></tr>
+<tr><td>the report schedule</td><td><code>sales-report</code>, every 10 min in examples</td><td>recurring work, Part IX</td></tr>
+</tbody>
+</table>
+<p>Job 42 will be claimed by a worker that freezes, rescued by another, retried after a lost network response, and finally checked by our invariant queries. By the end you will know every row it touched.</p>
+</section>
