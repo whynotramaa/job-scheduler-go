@@ -157,8 +157,8 @@ In chaos mode, the claim path inserts one `start` row per claimed job in a secon
 
 ### D-13 Bench harness
 
-Most experiments run schedulerd and workers in-process in the bench binary, against PostgreSQL in Docker, talking gRPC over loopback TCP. E4 starts a real worker subprocess so it can be `kill -9`ed. The E3 and E10 switches exist only under the `bench` build tag. E6 (1 h soak) and E8 (optimisation) have not been run; `docs/benchmarks.md` says so.
+Most experiments run schedulerd and workers in-process in the bench binary, against PostgreSQL in Docker, talking gRPC over loopback TCP. E4 starts a real worker subprocess so it can be `kill -9`ed. The E3 and E10 switches exist only under the `bench` build tag. E8 is the hub ticker change in D-14.
 
 ### D-14 Hub ticker cost, measured
 
-E9 shows that the 250 ms ticker wakes every idle waiter, and each one re-runs its claim: about 4 statements/s per idle worker, so about 1,000/s at 256 idle workers. Wake-up latency stays near 1 ms, because local submits notify the hub directly. §6.12 allows `LISTEN/NOTIFY` only if wake-up latency is a problem, and it is not, so it stays out. The cost is noted as the first candidate for E8.
+E9 shows that the 250 ms ticker wakes every idle waiter, and each one re-runs its claim: about 4 statements/s per idle worker, so about 1,000/s at 256 idle workers. Wake-up latency stays near 1 ms, because local submits notify the hub directly. §6.12 allows `LISTEN/NOTIFY` only if wake-up latency is a problem, and it is not, so it stays out. E8 fixed it: the tick now runs one `ReadyQueues` query for the queues that have waiters and notifies only queues with claimable work, falling back to waking everyone if the query errors. At 256 idle workers statements/s went from 1055.8 to 10.3 with wake-up latency unchanged (see E8 in `docs/benchmarks.md`).

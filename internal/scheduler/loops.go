@@ -17,6 +17,7 @@ type Store interface {
 	Materialize(ctx context.Context, maxCatchUp int) ([]store.Fired, error)
 	DeleteExpired(ctx context.Context, age time.Duration, batch int) (int64, error)
 	CountJobs(ctx context.Context) ([]store.StateCount, error)
+	ReadyQueues(ctx context.Context, queues []string) ([]string, error)
 }
 
 type Config struct {
@@ -50,12 +51,28 @@ func NewLoops(s Store, hub *Hub, cfg Config, m *metrics.Scheduler, log *slog.Log
 // Run blocks until ctx is cancelled. Every loop is safe to run on every instance at once.
 func (l *Loops) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
-	g.Go(func() error { return l.every(ctx, l.cfg.HubTick, 0.2, func(context.Context) { l.hub.NotifyAll() }) })
+	g.Go(func() error { return l.every(ctx, l.cfg.HubTick, 0.2, l.tickHub) })
 	g.Go(func() error { return l.every(ctx, l.cfg.ReaperInterval, 0.1, l.ReapOnce) })
 	g.Go(func() error { return l.every(ctx, l.cfg.MaterializerInterval, 0.1, l.MaterializeOnce) })
 	g.Go(func() error { return l.every(ctx, l.cfg.RetentionInterval, 0.1, l.RetainOnce) })
 	g.Go(func() error { return l.every(ctx, l.cfg.GaugeInterval, 0.1, l.GaugesOnce) })
 	return g.Wait()
+}
+
+// tickHub wakes waiters only on queues that have claimable work. Any error falls back to waking everyone.
+func (l *Loops) tickHub(ctx context.Context) {
+	qs := l.hub.Queues()
+	if len(qs) == 0 {
+		return
+	}
+	ready, err := l.store.ReadyQueues(ctx, qs)
+	if err != nil {
+		l.hub.NotifyAll()
+		return
+	}
+	for _, q := range ready {
+		l.hub.Notify(q)
+	}
 }
 
 func (l *Loops) every(ctx context.Context, d time.Duration, jitter float64, fn func(context.Context)) error {

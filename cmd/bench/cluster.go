@@ -35,6 +35,8 @@ type clusterCfg struct {
 	hubTick   time.Duration
 	poolSize  int32
 	bench     store.BenchOptions
+	retention time.Duration
+	retEvery  time.Duration
 }
 
 type cluster struct {
@@ -65,6 +67,9 @@ func newCluster(ctx context.Context, p *pg, cc clusterCfg) (*cluster, error) {
 	if cc.poolSize == 0 {
 		cc.poolSize = 20
 	}
+	if cc.retention == 0 {
+		cc.retention, cc.retEvery = 7*24*time.Hour, time.Hour
+	}
 	admin, db, err := p.freshDB(ctx, 4)
 	if err != nil {
 		return nil, err
@@ -83,7 +88,7 @@ func newCluster(ctx context.Context, p *pg, cc clusterCfg) (*cluster, error) {
 		hub := scheduler.NewHub()
 		loops := scheduler.NewLoops(st, hub, scheduler.Config{
 			HubTick: cc.hubTick, ReaperInterval: time.Second, ReaperBatch: 200, MaterializerInterval: time.Second, MaxCatchUp: 100,
-			RetentionInterval: time.Hour, RetentionAge: 7 * 24 * time.Hour, RetentionBatch: 1000,
+			RetentionInterval: cc.retEvery, RetentionAge: cc.retention, RetentionBatch: 1000,
 		}, m, log, rnd)
 		sa, wa := server.New(st, hub, server.Config{
 			Lease: cc.lease, MaxClaimBatch: cc.maxBatch, MaxHeartbeatBatch: 1000, MaxWait: 30 * time.Second,
@@ -275,7 +280,14 @@ func (c *cluster) walLSN(ctx context.Context) (int64, error) {
 }
 
 func histMean(c *cluster, pick func(*metrics.Scheduler) prometheus.Collector) float64 {
-	var sum, count float64
+	sum, count := histTotals(c, pick)
+	if count == 0 {
+		return 0
+	}
+	return sum / count
+}
+
+func histTotals(c *cluster, pick func(*metrics.Scheduler) prometheus.Collector) (sum, count float64) {
 	for _, m := range c.metrics {
 		ch := make(chan prometheus.Metric, 64)
 		go func() { pick(m).Collect(ch); close(ch) }()
@@ -287,10 +299,7 @@ func histMean(c *cluster, pick func(*metrics.Scheduler) prometheus.Collector) fl
 			}
 		}
 	}
-	if count == 0 {
-		return 0
-	}
-	return sum / count
+	return sum, count
 }
 
 type stat struct{ vals []float64 }

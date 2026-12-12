@@ -25,9 +25,9 @@ type experiment func(ctx context.Context, p *pg, reps int) (string, error)
 
 var experiments = map[string]experiment{
 	"E1": e1Throughput, "E2": e2ClaimBatch, "E3": e3Heartbeat, "E4": e4Lease, "E5": e5FanOut,
-	"E6": notRun("E6 Soak", "A one-hour soak was not run in this environment."),
+	"E6": e6Soak,
 	"E7": e7Overload,
-	"E8": notRun("E8 Optimisation", "No profile-guided optimisation has been made yet, so there is no before/after pair."),
+	"E8": notRun("E8 Optimisation", "Measured with E9; see the E8 section of docs/benchmarks.md."),
 	"E9": e9IdleLongPoll, "E10": e10AttemptsCost,
 }
 
@@ -482,12 +482,17 @@ func e9IdleLongPoll(ctx context.Context, p *pg, reps int) (string, error) {
 				}
 			}
 			time.Sleep(2 * time.Second)
+			pick := func(m *metrics.Scheduler) prometheus.Collector { return m.PoolAcquire }
 			q0, _ := c.statementCalls(ctx)
+			s0, n0 := histTotals(c, pick)
 			const window = 10 * time.Second
 			time.Sleep(window)
 			q1, _ := c.statementCalls(ctx)
+			s1, n1 := histTotals(c, pick)
 			qps.add(float64(q1-q0) / window.Seconds())
-			acq.add(histMean(c, func(m *metrics.Scheduler) prometheus.Collector { return m.PoolAcquire }) * 1e6)
+			if n1 > n0 {
+				acq.add((s1 - s0) / (n1 - n0) * 1e6)
+			}
 			if idle > 0 {
 				start := time.Now()
 				for range 20 {
@@ -511,7 +516,7 @@ func e9IdleLongPoll(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{fmt.Sprint(idle), qps.fmt("", 1), acq.fmt(" µs", 0), wake.fmt(" ms", 1)})
 	}
 	return table("E9 Idle long-poll",
-		fmt.Sprintf("One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds`. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of %d runs.", reps),
 		[]string{"Idle workers", "DB statements/s", "Pool acquire (mean)", "Wake-up latency p50"}, rows), nil
 }
 

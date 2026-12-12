@@ -279,3 +279,29 @@ func (s *Store) SetScheduleEnabled(ctx context.Context, name string, enabled boo
 		return tag(err, setScheduleEnabledSQL, nil)
 	})
 }
+
+const readyQueuesSQL = `
+SELECT q FROM unnest($1::text[]) AS t(q)
+WHERE EXISTS (SELECT 1 FROM jobs WHERE queue = t.q AND state = 'ready' AND run_at <= coalesce($2::timestamptz, now()))`
+
+// ReadyQueues returns the subset of queues that have at least one claimable job right now.
+func (s *Store) ReadyQueues(ctx context.Context, queues []string) ([]string, error) {
+	var out []string
+	err := s.run(ctx, func(q querier) error {
+		out = out[:0]
+		rows, err := q.Query(ctx, readyQueuesSQL, queues, s.now())
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				return err
+			}
+			out = append(out, name)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

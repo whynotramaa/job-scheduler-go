@@ -57,6 +57,17 @@ func (h *Hub) Notify(queue string) {
 	}
 }
 
+// Queues returns the queues that currently have at least one waiter.
+func (h *Hub) Queues() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, 0, len(h.waiters))
+	for q := range h.waiters {
+		out = append(out, q)
+	}
+	return out
+}
+
 func (h *Hub) NotifyAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()

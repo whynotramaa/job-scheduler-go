@@ -46,6 +46,7 @@ func dispatch(ctx context.Context, cmd string, args []string) error {
 	dur := fs.Duration("duration", 0, "load duration (0 = until interrupted)")
 	kind := fs.String("kind", "sleep", "job kind for load")
 	queue := fs.String("queue", "bench", "queue for load")
+	fs.DurationVar(&soakDuration, "soak", time.Hour, "E6 soak duration")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

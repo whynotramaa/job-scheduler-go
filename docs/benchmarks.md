@@ -9,7 +9,7 @@ Every number here was produced by `make bench` (`go run -tags bench ./cmd/bench 
 - **Heartbeat batching cuts RPCs about 90x and DB CPU about 11x** (E3). It does not cut row writes: every running job's lease is still updated once per round, so DB writes/s are similar in both modes. The per-job mode wrote slightly less because it fell behind its own schedule (373 of a target 400 RPCs/s).
 - **Recovery after `kill -9` is the lease, minus the time already elapsed** (E4). It was killed 1 s after its jobs were running, so recovery comes in at about the lease minus 1 s. There were no false expiries at any lease length under a 200 ms job load, so the 30 s default could be lowered for faster recovery without false expiries on this workload.
 - **Overload degrades throughput.** At twice nominal capacity, completions drop to 1,023/s, 64% of nominal 1,600/s, and dispatch p99 climbs to 13.5 s as the ready queue grows by about 2,180 jobs/s (E7). Submission has no backpressure: the queue absorbs the excess, and claims slow as the backlog grows. Submission-side rate limiting is out of scope for the brief.
-- **Idle long-polling costs about 4 statements/s per idle worker** (E9), from the 250 ms hub tick re-running each waiter's claim. Wake-up latency stays at about 1.4 ms because local submits notify the hub directly. See D-14 in `decisions.md`.
+- **Idle long-polling cost about 4 statements/s per idle worker** (E9), from the 250 ms hub tick re-running each waiter's claim. E8 replaced that with one readiness query per tick: 1055.8 to 10.3 statements/s at 256 idle workers, wake-up latency unchanged near 1.5 ms. See D-14 in `decisions.md`.
 - **The `attempts` row costs about 13% of raw claim throughput** (E10: 39,733 against 45,527 claims/s). The WAL-per-claim difference is too noisy to read: the disabled build's range (687 to 963 B) contains the normal build's 914 B.
 
 ## Reproducing
@@ -97,14 +97,14 @@ Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery 
 
 ## E9 Idle long-poll
 
-One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds`. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of 3 runs.
+One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of 3 runs. These are the numbers for the current code, after the E8 change.
 
 | Idle workers | DB statements/s | Pool acquire (mean) | Wake-up latency p50 |
 |---|---|---|---|
-| 0 | 6.5 (6.5–6.8) | 239 µs (189–279) | n/a |
-| 16 | 71.8 (71.8–71.8) | 310 µs (281–314) | 1.4 ms (1.4–1.6) |
-| 64 | 268.6 (268.6–268.6) | 2067 µs (1913–2243) | 1.4 ms (1.4–1.6) |
-| 256 | 1055.8 (1055.8–1056.1) | 7039 µs (7023–7947) | 1.6 ms (1.4–1.7) |
+| 0 | 6.2 (6.2–6.5) | 36 µs (9–40) | n/a |
+| 16 | 10.3 (10.3–10.3) | 8 µs (8–12) | 1.3 ms (1.2–1.4) |
+| 64 | 10.3 (10.3–10.3) | 7 µs (7–10) | 1.6 ms (1.4–1.7) |
+| 256 | 10.3 (10.3–10.6) | 8 µs (7–15) | 1.6 ms (1.6–1.9) |
 
 ## E10 Attempts table cost
 
@@ -121,5 +121,18 @@ Not run. A one-hour soak was not run in this environment.
 
 ## E8 Optimisation
 
-Not run. No profile-guided optimisation has been made yet, so there is no before/after pair.
+The hotspot is the hub ticker (E9, D-14). Every 250 ms tick woke every waiting Claim, and each waiter ran its own claim query, so an empty queue cost about 4 statements/s per idle worker. The change: each tick runs one `ReadyQueues` query over the queues that have waiters (an `EXISTS` per queue) and wakes only queues with claimable work. If that query fails, the tick wakes everyone, so a wake-up is never lost.
+
+Same bench code, same machine, same E9 procedure, baseline binary built from the previous commit. Median of 3 runs.
+
+| Idle workers | Statements/s before | Statements/s after | Pool acquire before | Pool acquire after | Wake-up p50 before | Wake-up p50 after |
+|---|---|---|---|---|---|---|
+| 0 | 6.2 | 6.2 | 32 µs | 36 µs | n/a | n/a |
+| 16 | 71.8 | 10.3 | 5 µs | 8 µs | 1.2 ms | 1.3 ms |
+| 64 | 268.6 | 10.3 | 1385 µs | 7 µs | 1.5 ms | 1.6 ms |
+| 256 | 1055.8 | 10.3 | 5079 µs | 8 µs | 1.4 ms | 1.6 ms |
+
+At 256 idle workers the idle cost drops by about 100x, and pool acquire under idle polling goes from about 5 ms to a few microseconds. Wake-up latency is unchanged within run-to-run spread (the before and after ranges overlap).
+
+A measurement mistake worth recording: the first version of E9 reported pool acquire as the mean since cluster start. That included the startup burst, where 256 workers polled at once on a 20-connection pool, so the after run looked worse (39.6 ms) only because there were far fewer cheap acquires to dilute the burst. E9 now measures acquire over the 10 s window only.
 

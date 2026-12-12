@@ -131,16 +131,17 @@ See [`docs/benchmarks.md`](docs/benchmarks.md) for every experiment, the method 
 | E3 heartbeat batching | 4 heartbeat RPCs/s instead of 373 for 400 running jobs; DB CPU 2.0% vs 22.6% |
 | E4 recovery after `kill -9` | about the lease length (4.1 s at 5 s, 29.6 s at 30 s); no false expiries at any lease |
 | E7 overload at 2x capacity | completions fall to 64% of nominal, dispatch p99 13.5 s, no backpressure |
-| E9 idle long-poll | about 4 DB statements/s per idle worker, wake-up p50 1.4 ms |
+| E9 idle long-poll | 10.3 DB statements/s at 256 idle workers (was 1,055.8 before E8), wake-up p50 1.6 ms |
+| E8 hub ticker change | about 100x fewer idle statements, wake-up latency unchanged |
 | E10 cost of the `attempts` row | about 13% of raw claim throughput |
 
-Adding schedulerd instances lowered throughput on this 4-core machine (E5). The soak (E6) and an optimisation pass (E8) were not run.
+Adding schedulerd instances lowered throughput on this 4-core machine (E5). The one-hour soak (E6) is not reported yet.
 
 ## Known limitations
 
 - **Single PostgreSQL node.** Losing the database means no progress until it returns. Leases expire while it is away, so jobs that were running are rerun.
 - **Throughput ceiling is PostgreSQL.** Each settlement is its own committed transaction. See E1 and E5.
-- **Idle long-poll cost.** Each idle worker costs a few claim statements per second from the hub ticker (E9). It does not hold a connection while waiting.
+- **Idle long-poll cost.** Idle workers no longer cost claim statements: the hub ticker runs one readiness query per tick (E8). A waiting worker does not hold a connection.
 - **No cancellation of running jobs**, no cron expressions, no per-queue concurrency limits, no authentication or TLS.
 
 ## Findings
