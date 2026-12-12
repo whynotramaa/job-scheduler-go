@@ -1,0 +1,45 @@
+{
+  "seed": 2,
+  "jobs": 150,
+  "job_ms": 885,
+  "workers": 3,
+  "duration": 15000000000,
+  "lease": 2000000000,
+  "events": [
+    {
+      "kind": "rule_drop_request",
+      "rate": 0.046647223720813105
+    },
+    {
+      "kind": "rule_drop_response",
+      "rate": 0.09812064361795136
+    },
+    {
+      "kind": "rule_delay",
+      "rate": 0.03656690265375871
+    },
+    {
+      "kind": "kill_worker",
+      "at": 164691820,
+      "target": 1
+    },
+    {
+      "kind": "restart_pg",
+      "at": 5212878209
+    },
+    {
+      "kind": "kill_scheduler",
+      "at": 8692505376
+    },
+    {
+      "kind": "freeze_worker",
+      "at": 11278780847,
+      "for": 5614329796
+    },
+    {
+      "kind": "pause_pg",
+      "at": 11296452424,
+      "for": 2963000000
+    }
+  ]
+}
