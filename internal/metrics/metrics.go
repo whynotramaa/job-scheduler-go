@@ -88,6 +88,13 @@ func NewScheduler(reg prometheus.Registerer) *Scheduler {
 	reg.MustRegister(m.Submitted, m.Deduplicated, m.ClaimDuration, m.DispatchDelay, m.Jobs, m.LeaseExpired,
 		m.SettleRejected, m.SettleReplayed, m.Retries, m.Dead, m.ScheduleFired, m.InvariantViolations,
 		m.PoolAcquire, m.GRPCHandled, m.GRPCHandling)
+	for _, rpc := range []string{"Complete", "Fail", "Release"} {
+		m.SettleRejected.WithLabelValues(rpc)
+		m.SettleReplayed.WithLabelValues(rpc)
+	}
+	for _, p := range []string{"skip", "fire_once", "catch_up"} {
+		m.ScheduleFired.WithLabelValues(p)
+	}
 	return m
 }
 
@@ -105,4 +112,13 @@ func NewWorker(reg prometheus.Registerer) *Worker {
 	}
 	reg.MustRegister(m.SlotsInUse, m.JobDuration, m.LeaseLost)
 	return m
+}
+
+// InitQueue creates the per-queue counter series at zero, so rate() sees the first increment.
+func (m *Scheduler) InitQueue(queue string) {
+	m.Submitted.WithLabelValues(queue)
+	m.Deduplicated.WithLabelValues(queue)
+	m.LeaseExpired.WithLabelValues(queue)
+	m.Retries.WithLabelValues(queue)
+	m.Dead.WithLabelValues(queue)
 }

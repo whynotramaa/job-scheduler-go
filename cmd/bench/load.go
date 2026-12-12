@@ -48,7 +48,11 @@ func load(ctx context.Context, addr, queue, kind string, rate float64, d time.Du
 			_, err := client.SubmitJob(cctx, &jobschedv1.SubmitJobRequest{Queue: queue, Kind: kind, Payload: payload})
 			cancel()
 			if err != nil {
+				if ctx.Err() != nil {
+					continue
+				}
 				failed++
+				fmt.Fprintf(os.Stderr, "load: submit: %v\n", err)
 			} else {
 				sent++
 			}

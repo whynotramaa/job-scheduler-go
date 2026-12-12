@@ -9,3 +9,11 @@ One entry per bug found while building and testing. The brief asks for bugs foun
 - **Root cause.** The heartbeat loop slept `lease/3` before its first beat, using the worker's initial lease of 30 s, because the real lease is only learned from the first `Claim` response. With a 3 s server lease, the first heartbeat went out at 10 s, long after the 3 s local deadline.
 - **Fix.** The claim loop signals the heartbeat loop whenever the lease it receives differs from the one it holds, and the heartbeat loop restarts its timer at the new `lease/3` (`pkg/worker/worker.go`).
 - **Regression test.** `TestWorker_LeaseLoss_CancelsAndNeverSettles` runs with a 3 s lease and would cancel the job before the server expired it if heartbeats started late. Every chaos run uses a 2 s lease with 300 to 1,200 ms jobs that span heartbeats.
+
+## F-2 First lease expiry on a queue was invisible on the dashboard
+
+- **Found by.** Verifying the compose stack: `kill -9` on a worker under load. The database showed 9 expired attempts while the "Lease expiries" panel stayed at zero.
+- **Symptom.** `sum(increase(sched_lease_expired_total[10m]))` returned 0 after the kill.
+- **Root cause.** Per-queue counters were created on their first increment, so the `queue="bench"` series first appeared already at 9. `rate()` and `increase()` need two samples of the same series, so the jump was never counted. The same applied to retries, dead, settle rejects and replays.
+- **Fix.** Label values known up front (`rpc`, `policy`) are created at zero on start-up, and the gauge loop creates every per-queue counter at zero for each queue it sees (`internal/metrics/metrics.go`, `internal/scheduler/loops.go`).
+- **Verification.** Repeating the kill on the rebuilt stack, `increase(sched_lease_expired_total[3m])` reported about 6, every job ended `succeeded`, and `jobctl check --terminal` reported all invariants hold. There is no automated test, since the e2e suite does not scrape Prometheus.

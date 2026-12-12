@@ -126,6 +126,7 @@ func (l *Loops) GaugesOnce(ctx context.Context) {
 	l.m.Jobs.Reset()
 	for _, c := range cs {
 		l.m.Jobs.WithLabelValues(c.Queue, c.State).Set(float64(c.Count))
+		l.m.InitQueue(c.Queue)
 	}
 }
 
