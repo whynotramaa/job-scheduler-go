@@ -35,7 +35,6 @@ module.exports = {
     d.text(X(10) + 8, 152, 'deadline = t_send + 30 s', { cls: 'sm', a: 'start', color: C.sky });
     d.text(X(40), 100, 'heartbeats stop succeeding\n(partition or stall)', { cls: 'sm', color: C.acc });
     d.line(X(60), 60, X(60), 220, { stroke: C.acc, sw: 2, dash: [5, 4] });
-    d.dot(X(60), 200 - 30 * 4 + 120 - 0, { fill: C.acc });
     d.text(X(60), 44, 'local deadline passes:\ncontext cancelled, never settle', { cls: 'sm', color: C.acc });
     d.arrow(X(60) + 4, 80, X(60) + 70, 80, { color: C.gray, head: 6 });
     d.text(X(72), 80, 'server expires\nlater', { cls: 'xs', a: 'start' });
