@@ -39,7 +39,7 @@ The **lint** job is stricter than most. It runs `buf lint` on the protobuf defin
 The **nightly** workflow, at 03:17 UTC, runs 30 random seeds of 45 s each with 5 replays of any failure, and on failure uploads the schedule, the shrunk schedule, the report and the logs.
 
 :::warn Watch out
-None of this has run on GitHub yet. The workflows were written and the commands inside them were each run locally, but the pipeline itself, including how the e2e job starts PostgreSQL through `testcontainers` on a hosted runner, has not had a single execution. Treat it as reviewed, not proven. The first real push is the first real test, and a broken action version or runner permission would only show up then.
+The `ci` workflow has run on every push to the branch. On the latest commit we checked, all four jobs passed on GitHub's hosted runners: lint, test, chaos-smoke (about two minutes) and docker. That includes the e2e job starting PostgreSQL through `testcontainers` on a hosted runner, which was the part we could not be sure of locally. What has not happened is a scheduled nightly run, so the wider chaos sweep is configured but unmeasured.
 :::
 
 ## 64. Before you run it for real
@@ -61,5 +61,5 @@ The compose stack is a demo. The list below is what we would change first, in th
 :::
 
 :::key In one breath
-One image holds every binary, built static on Alpine and run as an unprivileged user. `make up` starts eight containers: a health-checked PostgreSQL, two schedulers that migrate safely under an advisory lock, two workers with a stop grace longer than their own shutdown, and a provisioned Prometheus and Grafana, all bound to localhost. CI lints, checks generated code and wire compatibility, runs the e2e suite under the race detector, runs chaos smoke seeds and builds the image, with a nightly sweep for wider chaos coverage, but it has never executed on GitHub. Passwords, TLS, authentication, a replicated database, backpressure and an image without the bench tool are what changes before real use.
+One image holds every binary, built static on Alpine and run as an unprivileged user. `make up` starts eight containers: a health-checked PostgreSQL, two schedulers that migrate safely under an advisory lock, two workers with a stop grace longer than their own shutdown, and a provisioned Prometheus and Grafana, all bound to localhost. CI lints, checks generated code and wire compatibility, runs the e2e suite under the race detector, runs chaos smoke seeds and builds the image, and passes on GitHub's hosted runners, with a nightly sweep for wider chaos coverage that has not yet had a scheduled run. Passwords, TLS, authentication, a replicated database, backpressure and an image without the bench tool are what changes before real use.
 :::

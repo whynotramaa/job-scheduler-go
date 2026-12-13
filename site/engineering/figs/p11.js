@@ -36,7 +36,7 @@ module.exports = {
 
   shutdownorder() {
     const d = new D(880, 250, 'shutdownorder');
-    const s = [['SIGTERM', 'root context cancelled'], ['HTTP listener', 'shutdown: /readyz stops'], ['hub.Close', 'long-polls return empty at once'], ['GracefulStop', 'drain in-flight RPCs, 15 s then Stop'], ['loops stop', 'errgroup ends'], ['pool.Close', 'process exits']];
+    const s = [['SIGTERM', 'root context cancelled'], ['HTTP listener', 'stop serving\n/readyz and /metrics'], ['hub.Close', 'long-polls return\nempty at once'], ['GracefulStop', 'drain in-flight RPCs,\n15 s, then Stop'], ['loops stop', 'errgroup ends'], ['pool.Close', 'process exits']];
     s.forEach(([t, sub], i) => {
       const x = 14 + i * 144;
       d.box(x, 70, 128, 50, t, { accent: i === 2, bold: true, cls: 'sm' });
@@ -49,15 +49,18 @@ module.exports = {
   },
 
   dashmap() {
-    const d = new D(880, 420, 'dashmap');
+    const d = new D(880, 500, 'dashmap');
     const tile = (x, y, w, h, t, acc) => d.box(x, y, w, h, t, { fill: acc ? C.oliveSoft : C.card, stroke: acc ? C.olive : C.ink2, cls: 'sm' });
-    ['Invariant violations', 'Ready jobs', 'Running jobs', 'Dead jobs'].forEach((t, i) => tile(20 + i * 212, 14, 200, 64, t, i === 0));
-    const row = (y, a, b) => { tile(20, y, 418, 100, a); tile(442, y, 418, 100, b); };
-    row(92, 'Queue depth by state', 'Dispatch delay p50 / p99');
-    row(204, 'Claims, completions, submits per second', 'Lease expiries');
-    row(316, 'Settlements: stale rejects vs replays   ·   Retries and dead   ·   Worker slot saturation   ·   DB pool acquire time', '');
-    d.rect(20, 316, 840, 90, { fill: C.card, stroke: C.ink2, r: 8 });
-    ['Settle rejects vs replays', 'Retries and dead', 'Slot saturation', 'Pool acquire'].forEach((t, i) => d.text(125 + i * 210, 361, t, { cls: 'sm' }));
+    ['Invariant violations', 'Ready jobs', 'Running jobs', 'Dead jobs'].forEach((t, i) => tile(20 + i * 212, 14, 200, 56, t, i === 0));
+    const rows = [
+      ['Queue depth by state', 'Dispatch delay (claimed_at - run_at)'],
+      ['Claims and completions per second', 'Lease expiries'],
+      ['Settlements: stale rejects vs replays', 'Retries and dead'],
+      ['Worker slot saturation', 'DB pool acquire time'],
+      ['Claim statement latency', 'Worker lease losses'],
+    ];
+    rows.forEach(([a, b], i) => { const y = 84 + i * 82; tile(20, y, 418, 70, a); tile(442, y, 418, 70, b); });
     return d;
   },
+
 };

@@ -84,9 +84,9 @@ Counters created lazily break rate queries. A Prometheus `rate()` or `increase()
 
 ## 47. The dashboard and what each panel tells you
 
-@fig dashmap | The provisioned Grafana dashboard, sixteen panels in rows. The top row is the single glance: invariants, ready, running, dead. Below it, flow, protocol health and resources.
+@fig dashmap | The provisioned Grafana dashboard: four stat tiles on top and ten time series below. The top row is the single glance: invariants, ready, running, dead. Below it, flow, protocol health and resources.
 
-Grafana is provisioned from files in `deploy/grafana/`: a Prometheus datasource, a dashboard provider and the dashboard JSON, so `docker compose up` produces a working dashboard with no clicking. The top row is four stat tiles: invariant violations (green at 0, red above), ready jobs, running jobs, dead jobs. Below them: queue depth by state, dispatch delay p50 and p99, claims, completions and submits per second, lease expiries, settlement rejects against replays, retries and dead, worker slot saturation and pool acquire time.
+Grafana is provisioned from files in `deploy/grafana/`: a Prometheus datasource, a dashboard provider and the dashboard JSON, so `docker compose up` produces a working dashboard with no clicking. The top row is four stat tiles: invariant violations (green at 0, red above), ready jobs, running jobs, dead jobs. Below them: queue depth by state, dispatch delay p50 and p99, claims, completions and submits per second, lease expiries, settlement rejects against replays, retries and dead, worker slot saturation, pool acquire time, the p99 latency of the claim statement and worker lease losses. That makes fourteen panels in all.
 
 How to read it in an incident. Ready jobs climbing while running is flat means workers cannot keep up or are gone: check slot saturation and lease expiries. Dispatch p99 climbing with ready flat means claim contention: check pool acquire time. Lease expiries with healthy workers means the lease is too short for your tail latency. Rejected settlements spiking means workers are freezing or partitioned (and replays spiking means responses are being lost). A non-zero dead count means handlers are failing permanently or exhausting retries, and `last_error` on the job says why.
 

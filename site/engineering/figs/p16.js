@@ -15,7 +15,7 @@ module.exports = {
       ['Worker library', 'slots, local deadlines, batched heartbeats'],
       ['Invariants', 'ten statements that must always hold'],
       ['Chaos harness', 'kills and delays real processes, then checks them'],
-      ['Dashboard', 'sixteen panels, provisioned from files'],
+      ['Dashboard', 'fourteen panels, provisioned from files'],
     ];
     cards.forEach(([t, s], i) => {
       const col = i % 3, row = Math.floor(i / 3);
