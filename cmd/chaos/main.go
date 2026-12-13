@@ -106,6 +106,7 @@ func dispatch(ctx context.Context, cmd string, args []string) error {
 			}
 			s := Generate(n, c.duration, c.workers, c.jobs, true)
 			if err := runOne(ctx, &c, s, "smoke-"+f); err != nil {
+				fmt.Fprintln(os.Stderr, "chaos:", err)
 				failed = append(failed, f)
 			}
 		}

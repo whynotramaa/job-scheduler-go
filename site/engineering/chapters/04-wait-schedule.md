@@ -19,7 +19,7 @@ The "subscribe before claiming" order is the classic fix for a lost wakeup. If y
 
 The hub is a small in-memory structure: a map from queue name to the set of waiting claimers. Each waiter owns a channel of capacity one. `Notify(queue)` does a non-blocking send to every waiter of that queue; if the channel already holds a signal, the new one is dropped. That makes signals **coalesced**: a burst of a thousand submits produces at most one pending wakeup per waiter, so each woken worker retries its claim once, not a thousand times.
 
-The hub is signalled by four things: local submits, reaper requeues (so a recovered job is picked up at once), the failure and release paths that return a job to `ready`, and a **ticker** that fires every 250 ms with ±20% jitter and wakes *all* waiters on *all* queues. The ticker exists for what in-process notification cannot see: jobs whose `run_at` arrives as time passes (a retry after its backoff, a scheduled slot), and jobs submitted on a *different* schedulerd instance, whose hub this process cannot hear.
+The hub is signalled by four things: local submits, reaper requeues (so a recovered job is picked up at once), the failure and release paths that return a job to `ready`, and a **ticker** that fires every 250 ms with ±20% jitter. As first built, the ticker woke every waiter on every queue; section 32 explains why that was too expensive and what it does now (it wakes only queues that have claimable work). The ticker exists for what in-process notification cannot see: jobs whose `run_at` arrives as time passes (a retry after its backoff, a scheduled slot), and jobs submitted on a *different* schedulerd instance, whose hub this process cannot hear.
 
 @fig hub | The hub's four signal sources and the waiters they wake. Local events are instant; the ticker is the safety net for time and for other instances, which bounds wake-up latency at about 250 ms worst case for those cases.
 
@@ -29,31 +29,27 @@ On shutdown, `Close` makes every current and future wait return immediately with
 Wake-up latency in E9 (median dispatch delay of 20 jobs submitted 200 ms apart to idle long-polling workers) was 1.4 ms with 16 idle workers, 1.4 ms with 64 and 1.6 ms with 256. That is the in-process path. A job submitted to a different schedulerd instance than the one the worker is waiting on would wait up to a tick (about 250 ms); we did not measure that case separately.
 :::
 
-## 32. The cost we found: the ticker wakes everyone
+## 32. The cost we found, and the fix
 
-The design promises that idle workers "never poll the database in a tight loop". The measurement says that was too generous. Every tick wakes every waiter, and each woken waiter re-runs its claim statement, finds nothing, and goes back to sleep. At 4 ticks per second, an idle worker costs about 4 database statements per second.
+The design promises that idle workers "never poll the database in a tight loop". The first measurement said that was too generous. Every tick woke every waiter, and each woken waiter re-ran its claim statement, found nothing, and went back to sleep. At 4 ticks per second, an idle worker cost about 4 database statements per second.
 
-@fig e9 | Experiment E9: database statements per second against the number of idle long-polling workers on one schedulerd. The line is nearly perfectly proportional: about 4 statements per second per idle worker, which is exactly the tick rate.
-
-:::numbers Measured
-E9, median of 3, one schedulerd, hub tick 250 ms, empty queue, statements counted from `pg_stat_statements` over 10 s, including background loops. 0 idle workers: 6.5 statements/s (the background loops alone). 16 idle: 71.8. 64 idle: 268.6. 256 idle: 1,055.8. Subtract the baseline and divide: 4.1, 4.1 and 4.1 statements per idle worker per second. Mean pool acquire time rose from 239 µs (0 workers) to 7,039 µs (256 workers), because the pool of 20 connections serves 1,000 short statements per second.
+:::numbers Measured, before the fix
+E9, median of 3, one schedulerd, hub tick 250 ms, empty queue, statements counted from `pg_stat_statements` over 10 s, including background loops. 0 idle workers: 6.2 statements/s (the background loops alone). 16 idle: 71.8. 64 idle: 268.6. 256 idle: 1,055.8. Subtract the baseline and divide: 4.1 statements per idle worker per second at every size. Mean pool acquire time over the window rose to 1,385 µs at 64 workers and 5,079 µs at 256, because a pool of 20 connections was serving about a thousand short statements per second.
 :::
 
-This is real, and it is cheap per statement (an index probe on an empty range) but it scales with idle worker count, not with actual work. A thousand idle workers would cost about 4,000 statements per second doing nothing. Three fixes are possible. The ticker could first run a single "is anything ready?" query per tick and wake waiters only if the answer is yes, making idle cost independent of worker count. The tick could be made longer, at the price of wake-up latency for retries and cross-instance jobs. Or `LISTEN/NOTIFY` could carry cross-instance events so the ticker could slow down. We did not apply any of them yet: it is the first candidate for the optimisation experiment E8, so the before/after pair is still to be measured (decision D-14).
+The fix (experiment E8) is small. On each tick the hub now asks the database one question for all queues that have waiters: for each of those queue names, does a claimable job exist right now? The answer is a single statement with an `EXISTS` per queue, served by an index-only scan on the partial `jobs_claim` index. Only queues that answered yes are notified. If that statement fails for any reason, the tick falls back to waking everyone, so a wake-up is never lost because the check broke.
 
-### Why not LISTEN/NOTIFY
+@fig e9 | Experiment E9 and the E8 fix: database statements per second against the number of idle long-polling workers on one schedulerd. Before the fix the cost was proportional to the worker count. After it, the cost is flat.
 
-PostgreSQL's `NOTIFY` lets a transaction send a message that every session that ran `LISTEN` receives. It looks like the perfect hub across instances. The design brief allows it only if E9 shows the ticker's wake-up latency is a problem. It did not: in-process wake-up is about 1.4 ms. `LISTEN/NOTIFY` also has costs: it needs a dedicated connection per instance that must be monitored and reconnected, notifications are lost if that connection drops, and a `NOTIFY` takes a global lock at commit time in PostgreSQL, which can become a contention point under many writers. For a feature that is not currently needed, the ticker's simplicity wins.
-
-:::interview Interview lens
-**"How do you let a thousand idle workers wait for jobs without polling the database?"** Hold the request open on the server and wait on an in-process signal instead of the database: a hub of waiters notified on submit, requeue and a periodic tick. Never hold a database connection during the wait. Subscribe before the first query so a notification cannot be lost between "found nothing" and "started waiting". Be honest about the tick: if it wakes every waiter to re-query, idle cost grows with waiters. We measured about 4 statements per second per idle worker at a 250 ms tick, and the fix is a single readiness check per tick, not per waiter.
+:::numbers Measured, after the fix
+Same bench code, same machine, baseline binary built from the previous commit. At 16, 64 and 256 idle workers the statement rate is 10.3 per second, against 71.8, 268.6 and 1,055.8 before: about 100 times less at 256 workers. Steady-state pool acquire time falls to 8 µs. Wake-up latency did not change within run-to-run spread: 1.4 ms before and 1.6 ms after at 256 workers, with overlapping min to max ranges.
 :::
 
-:::key In one breath
-`Claim` is a long-poll: subscribe to the hub, claim once, and if empty release the connection and wait on a coalescing per-waiter channel (capacity one), a timeout or shutdown. The hub is notified by submits, requeues and a jittered 250 ms ticker that covers time-based eligibility and other instances. Measured wake-up latency is about 1.4 ms in-process. The ticker wakes every waiter, so idle workers cost about 4 statements per second each (E9: 6.5 at zero workers, 1,055.8 at 256). LISTEN/NOTIFY stays out because latency is not a problem; a single readiness check per tick is the candidate fix.
+:::warn Watch out
+Our first version of this benchmark reported pool acquire time as the mean since the cluster started. After the fix it looked worse (39.6 ms at 256 workers), which was backwards. The cause was the startup burst: 256 workers all polling at once on 20 connections produces a few very slow acquires, and with the fix there were far fewer cheap acquires to dilute them. A cumulative mean hides what happens in steady state. The benchmark now measures the difference between two snapshots taken 10 s apart.
 :::
 
-@part IX | Schedules and retention | A schedule turns an interval into one job per slot, exactly once, no matter how many schedulers run and no matter how long the system was down. This part derives the materializer, the three missed-slot policies with numbers, why concurrency is safe, and how finished rows are cleaned up. | where9
+@part IX | Schedules and retention | Recurring work has no caller, so something inside the system has to decide when each occurrence becomes a job. This part covers how a schedule turns into jobs without ever creating one twice, what to do about slots missed during an outage, why several schedulers can run this loop at once, and how finished jobs are deleted without hurting the claim path. | where9
 
 ## 33. What a schedule is
 

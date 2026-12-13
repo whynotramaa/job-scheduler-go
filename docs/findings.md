@@ -17,3 +17,11 @@ One entry per bug found while building and testing. The brief asks for bugs foun
 - **Root cause.** Per-queue counters were created on their first increment, so the `queue="bench"` series first appeared already at 9. `rate()` and `increase()` need two samples of the same series, so the jump was never counted. The same applied to retries, dead, settle rejects and replays.
 - **Fix.** Label values known up front (`rpc`, `policy`) are created at zero on start-up, and the gauge loop creates every per-queue counter at zero for each queue it sees (`internal/metrics/metrics.go`, `internal/scheduler/loops.go`).
 - **Verification.** Repeating the kill on the rebuilt stack, `increase(sched_lease_expired_total[3m])` reported about 6, every job ended `succeeded`, and `jobctl check --terminal` reported all invariants hold. There is no automated test, since the e2e suite does not scrape Prometheus.
+
+## F-3 The chaos smoke command hid why a run failed
+
+- **Found by.** Running `go test ./test/chaos/` with `JOBSCHED_CHAOS=1` after the Docker daemon had died. The test failed in 5 s with only `smoke failed for seeds [1 2 3]` and an empty output directory.
+- **Symptom.** A harness error (here, `docker run` could not reach the daemon) was indistinguishable from an invariant violation, and gave no reason.
+- **Root cause.** In `cmd/chaos/main.go`, the smoke loop recorded the seed as failed but discarded the error returned by `runOne`.
+- **Fix.** The loop now prints the error before recording the seed.
+- **Regression test.** None automated. The failure mode needs a missing Docker daemon.

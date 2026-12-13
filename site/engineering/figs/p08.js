@@ -32,11 +32,9 @@ module.exports = {
     const d = new D(880, 350, 'hub');
     const src = [['submit on this instance', false], ['reaper requeue', false], ['fail or release back to ready', false], ['ticker, 250 ms ±20%', true]];
     src.forEach(([t, acc], i) => {
-      d.box(20, 30 + i * 70, 260, 50, t, { accent: acc, bold: acc });
+      d.box(20, 30 + i * 70, 260, 50, t, { accent: acc, bold: acc, sub: acc ? 'Notify(queue) if work is ready' : 'Notify(queue)' });
       d.arrow(280, 55 + i * 70, 380, 140 + i * 18, { color: acc ? C.acc : C.ink2, head: 7 });
     });
-    d.text(330, 20, 'Notify(queue)', { cls: 'sm' });
-    d.text(330, 322, 'NotifyAll', { cls: 'sm', color: C.acc });
     d.rect(380, 90, 170, 160, { fill: C.white, stroke: C.ink, r: 12 });
     d.text(465, 112, 'Hub', { cls: 'ttl' });
     d.text(465, 170, 'queue name to set of\nwaiters, each with a\nchannel of capacity 1', { cls: 'xs' });
@@ -60,7 +58,7 @@ module.exports = {
     d.text(X(256) - 8, Y(1055.8) - 14, '1055.8', { cls: 'mono', a: 'end', color: C.acc });
     d.text(X(256) - 8, Y(10.3) - 14, '10.3', { cls: 'mono', a: 'end', color: C.olive });
     d.text(X(150), Y(560), 'before E8: every tick wakes every waiter,\neach re-runs its claim', { cls: 'sm', color: C.acc, a: 'start' });
-    d.text(X(110), Y(120), 'after E8: one readiness query per tick', { cls: 'sm', color: C.olive, a: 'start' });
+    d.text(X(100), Y(75), 'after E8: one readiness query per tick', { cls: 'sm', color: C.olive, a: 'start' });
     return d;
   },
 
@@ -80,7 +78,7 @@ module.exports = {
     d.line(X(47.5), 70, X(47.5), 200, { stroke: C.sky, sw: 2, dash: [5, 4] });
     d.text(X(47.5), 56, 'now 02:47:30', { cls: 'sm', color: C.sky });
     d.brace(X(0), X(40), 184, 'n = 5 slots owed');
-    d.text(X(0), 80, 'next_fire_at = 02:00', { cls: 'sm', a: 'start' });
+    d.text(X(0) - 20, 98, 'next_fire_at = 02:00', { cls: 'sm', a: 'start' });
     d.text(X(40), 94, 'last = 02:40', { cls: 'sm', color: C.acc });
     d.cap(20, 24, 'a 10-minute schedule after a 47-minute outage');
     return d;
