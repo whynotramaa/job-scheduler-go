@@ -38,3 +38,15 @@ Chaos smoke, `JOBSCHED_CHAOS=1 JOBSCHED_CHAOS_SEEDS="1 2 3" go test -count=1 -v 
 | regression seed 2 | 8 | 172 / 172 | 4 | 22 | 0 |
 
 Job totals exceed the configured 150 because the harness also runs a one-second `chaos-tick` schedule.
+
+## Shrinker check against injected bugs
+
+Three bugs were injected into a local, uncommitted build and run through the chaos harness. None of them was a real defect in the repository.
+
+| Injected bug | Result |
+|---|---|
+| `Complete` ignores the fence | Not caught: 0 violations across smoke seeds 1 to 5 and 12 random sweep seeds. Either the stale-completion window is too narrow for 15 s runs or I1 to I10 do not see it. Not investigated further. |
+| Reaper kills a job on its first expiry | Not caught: no invariant requires `dead` only after attempts are exhausted. |
+| Reaper requeues expired jobs one day ahead | Caught by I1 (22 jobs stuck in `ready` on smoke seed 2). |
+
+Shrinking the third: 8 events, 150 jobs, 885 ms per job reduced to 1 event (`pause_pg` for about 3 s), 37 jobs, 27 ms per job, reproducing 3 of 3. Run with `--settle 8s --replays 3`; with the defaults a failing replay waits the full 60 s settle window and 20 replays take about 26 minutes.
