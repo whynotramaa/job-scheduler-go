@@ -4,6 +4,7 @@ Every number here was produced by `make bench` (`go run -tags bench ./cmd/bench 
 
 ## What the numbers say
 
+- **Steady state held for an hour at 300 jobs/s** (E6). Dispatch p99 stayed between 2.2 and 4.2 ms, the `jobs` table levelled off at about 23 MB and its indexes at 8.5 MB, dead tuples stayed near 26,000 with autovacuum running about once a minute (60 runs), and the ready queue was empty or one job at every sample. One run, one machine.
 - **PostgreSQL is the bottleneck, as expected.** Throughput tops out near 2,800 jobs/s with one schedulerd (E1). Adding schedulerd instances lowers it (E5: 2,764, then 2,370, then 2,165 jobs/s), because on 4 cores the extra pools only add connections contending for the same CPU and row locks. On this machine more schedulerd instances buy availability, not throughput.
 - **Claim batching pays off up to about 10 to 50.** Batch 10 gives 1.7x the throughput of batch 1 at lower DB CPU (E2). Batch 200 is worse and much noisier, because one claimer holds many rows while others find little to take.
 - **Heartbeat batching cuts RPCs about 90x and DB CPU about 11x** (E3). It does not cut row writes: every running job's lease is still updated once per round, so DB writes/s are similar in both modes. The per-job mode wrote slightly less because it fell behind its own schedule (373 of a target 400 RPCs/s).
@@ -117,7 +118,22 @@ One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with
 
 ## E6 Soak
 
-Not run. A one-hour soak was not run in this environment.
+One schedulerd, 4 workers with 8 slots and a noop handler. Open-loop submits at 300/s for 1h0m0s. Retention age 5m0s, retention loop every 30 s, so the table reaches a steady size. One run, sampled 12 times; dispatch columns cover jobs first claimed since the previous sample.
+
+| Elapsed | Ready | Live tuples | Dead tuples | Autovacuum runs | jobs table MB | jobs indexes MB | attempts MB | Dispatch p50 ms | Dispatch p99 ms |
+|---|---|---|---|---|---|---|---|---|---|
+| 5m0s | 1 | 89926 | 18105 | 5 | 16.8 | 5.8 | 15.0 | 0.8 | 3.2 |
+| 10m0s | 0 | 95384 | 27888 | 10 | 23.1 | 7.6 | 19.3 | 0.9 | 3.6 |
+| 15m0s | 1 | 92703 | 27565 | 15 | 23.1 | 8.3 | 19.6 | 0.9 | 3.4 |
+| 20m0s | 1 | 91875 | 26653 | 20 | 23.0 | 8.4 | 19.3 | 0.9 | 3.8 |
+| 25m0s | 0 | 90605 | 26159 | 25 | 22.5 | 8.4 | 19.3 | 1.0 | 3.8 |
+| 30m0s | 1 | 91013 | 26020 | 30 | 23.0 | 8.4 | 20.5 | 1.0 | 3.5 |
+| 35m0s | 0 | 97852 | 27224 | 35 | 23.2 | 8.5 | 20.6 | 1.1 | 4.2 |
+| 40m0s | 0 | 97329 | 26744 | 40 | 23.4 | 8.5 | 20.6 | 0.9 | 3.5 |
+| 45m0s | 0 | 97285 | 26395 | 45 | 23.4 | 8.5 | 20.6 | 0.8 | 3.5 |
+| 50m0s | 0 | 95940 | 25804 | 50 | 23.4 | 8.5 | 20.6 | 0.8 | 3.3 |
+| 55m0s | 0 | 94644 | 26770 | 55 | 23.2 | 8.5 | 20.5 | 0.8 | 2.4 |
+| 1h0m0s | 0 | 93434 | 25628 | 60 | 22.9 | 8.5 | 20.3 | 0.8 | 2.2 |
 
 ## E8 Optimisation
 
