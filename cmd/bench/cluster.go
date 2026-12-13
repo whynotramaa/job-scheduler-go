@@ -322,7 +322,7 @@ func (s stat) fmt(unit string, prec int) string {
 	v := append([]float64(nil), s.vals...)
 	sort.Float64s(v)
 	f := "%." + fmt.Sprint(prec) + "f"
-	return fmt.Sprintf(f+"%s ("+f+"–"+f+")", s.median(), unit, v[0], v[len(v)-1])
+	return fmt.Sprintf(f+"%s ("+f+" to "+f+")", s.median(), unit, v[0], v[len(v)-1])
 }
 
 func table(title, note string, header []string, rows [][]string) string {

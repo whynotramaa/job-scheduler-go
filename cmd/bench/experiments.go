@@ -90,7 +90,7 @@ func e1Throughput(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{fmt.Sprint(w), tp.fmt("", 0), d50.fmt(" ms", 1), d99.fmt(" ms", 1)})
 	}
 	return table("E1 Throughput scaling",
-		fmt.Sprintf("One schedulerd, workers with 8 slots each, noop handler. Throughput is the drain rate of a %d-job backlog. Dispatch delay is measured afterwards under an open-loop submit at half the measured throughput for 10 s. Median (min–max) of %d runs.", drainJobs, reps),
+		fmt.Sprintf("One schedulerd, workers with 8 slots each, noop handler. Throughput is the drain rate of a %d-job backlog. Dispatch delay is measured afterwards under an open-loop submit at half the measured throughput for 10 s. Median (min to max) of %d runs.", drainJobs, reps),
 		[]string{"Workers", "Jobs/s", "Dispatch p50", "Dispatch p99"}, rows), nil
 }
 
@@ -191,7 +191,7 @@ func e2ClaimBatch(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{fmt.Sprint(batch), tp.fmt("", 0), cpu.fmt("%", 0), d99.fmt(" ms", 1)})
 	}
 	return table("E2 Claim batching",
-		fmt.Sprintf("8 raw claim loops, each claiming `max_jobs = batch` and completing every job one RPC at a time. Jobs/s is the drain rate of a %d-job backlog. DB CPU is the mean of `docker stats` samples for the PostgreSQL container during the drain (100%% = one core). p99 dispatch delay is under a 500/s open-loop submit with the same loops polling every 5 ms when empty. Median (min–max) of %d runs.", drainJobs, reps),
+		fmt.Sprintf("8 raw claim loops, each claiming `max_jobs = batch` and completing every job one RPC at a time. Jobs/s is the drain rate of a %d-job backlog. DB CPU is the mean of `docker stats` samples for the PostgreSQL container during the drain (100%% = one core). p99 dispatch delay is under a 500/s open-loop submit with the same loops polling every 5 ms when empty. Median (min to max) of %d runs.", drainJobs, reps),
 		[]string{"Batch", "Jobs/s", "DB CPU", "Dispatch p99"}, rows), nil
 }
 
@@ -238,7 +238,7 @@ func e3Heartbeat(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{mode, hb.fmt("", 0), wps.fmt("", 0), cpu.fmt("%", 1)})
 	}
 	return table("E3 Heartbeat batching",
-		fmt.Sprintf("400 running jobs spread over 4 workers, lease 3 s, so one heartbeat round per second. Measured over a 15 s window. DB writes/s is the delta of `tup_inserted + tup_updated + tup_deleted` in `pg_stat_database`. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("400 running jobs spread over 4 workers, lease 3 s, so one heartbeat round per second. Measured over a 15 s window. DB writes/s is the delta of `tup_inserted + tup_updated + tup_deleted` in `pg_stat_database`. Median (min to max) of %d runs.", reps),
 		[]string{"Mode", "Heartbeat RPCs/s", "DB writes/s", "DB CPU"}, rows), nil
 }
 
@@ -301,7 +301,7 @@ func e4Lease(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{lease.String(), rec.fmt(" s", 1), falseExp.fmt("", 0)})
 	}
 	return table("E4 Lease length",
-		fmt.Sprintf("Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery is the time from the kill until the last of them is claimed again by a surviving worker (reaper interval 1 s). False expiries: lease expiries during a 20 s run of 2,000 jobs of 200 ms on 16 workers with 8 slots, with no faults injected. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery is the time from the kill until the last of them is claimed again by a surviving worker (reaper interval 1 s). False expiries: lease expiries during a 20 s run of 2,000 jobs of 200 ms on 16 workers with 8 slots, with no faults injected. Median (min to max) of %d runs.", reps),
 		[]string{"Lease", "Recovery after kill -9", "False expiries under load"}, rows), nil
 }
 
@@ -387,7 +387,7 @@ func e5FanOut(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{fmt.Sprint(n), tp.fmt("", 0), claim.fmt(" ms", 2)})
 	}
 	return table("E5 Scheduler fan-out",
-		fmt.Sprintf("16 workers with 8 slots each, round-robin across the schedulerd instances, each instance with its own 20-connection pool. Drain of a %d-job noop backlog. Claim latency is the mean of `sched_claim_duration_seconds` across instances, as a proxy for row-lock contention. Median (min–max) of %d runs.", drainJobs, reps),
+		fmt.Sprintf("16 workers with 8 slots each, round-robin across the schedulerd instances, each instance with its own 20-connection pool. Drain of a %d-job noop backlog. Claim latency is the mean of `sched_claim_duration_seconds` across instances, as a proxy for row-lock contention. Median (min to max) of %d runs.", drainJobs, reps),
 		[]string{"schedulerd instances", "Jobs/s", "Mean claim statement"}, rows), nil
 }
 
@@ -428,7 +428,7 @@ func e7Overload(ctx context.Context, p *pg, reps int) (string, error) {
 		d99.add(b)
 	}
 	return table("E7 Overload",
-		fmt.Sprintf("4 workers with 8 slots and a 20 ms sleep handler, so a nominal capacity of 1,600 jobs/s. Submits arrive open-loop at twice that for 20 s. Growth and completions are measured between t=2 s and t=17 s. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("4 workers with 8 slots and a 20 ms sleep handler, so a nominal capacity of 1,600 jobs/s. Submits arrive open-loop at twice that for 20 s. Growth and completions are measured between t=2 s and t=17 s. Median (min to max) of %d runs.", reps),
 		[]string{"Nominal capacity", "Submit rate", "Completions/s during overload", "Ready-queue growth/s", "Dispatch p99 of claimed jobs"},
 		[][]string{{capS.fmt("/s", 0), fmt.Sprintf("%.0f/s", 2*capS.median()), thru.fmt("", 0), growth.fmt("", 0), d99.fmt(" s", 2)}}), nil
 }
@@ -516,7 +516,7 @@ func e9IdleLongPoll(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{fmt.Sprint(idle), qps.fmt("", 1), acq.fmt(" µs", 0), wake.fmt(" ms", 1)})
 	}
 	return table("E9 Idle long-poll",
-		fmt.Sprintf("One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min to max) of %d runs.", reps),
 		[]string{"Idle workers", "DB statements/s", "Pool acquire (mean)", "Wake-up latency p50"}, rows), nil
 }
 
@@ -566,6 +566,6 @@ func e10AttemptsCost(ctx context.Context, p *pg, reps int) (string, error) {
 		rows = append(rows, []string{mode, cps.fmt("", 0), wal.fmt(" B", 0)})
 	}
 	return table("E10 Attempts table cost",
-		fmt.Sprintf("8 goroutines call the store's claim directly (batch 50) until a 20,000-job backlog is empty. No settlement, because the disabled build cannot settle. WAL bytes per job is the `pg_current_wal_lsn` delta divided by jobs claimed, after a CHECKPOINT. Median (min–max) of %d runs.", reps),
+		fmt.Sprintf("8 goroutines call the store's claim directly (batch 50) until a 20,000-job backlog is empty. No settlement, because the disabled build cannot settle. WAL bytes per job is the `pg_current_wal_lsn` delta divided by jobs claimed, after a CHECKPOINT. Median (min to max) of %d runs.", reps),
 		[]string{"Build", "Claims/s", "WAL bytes per claim"}, rows), nil
 }

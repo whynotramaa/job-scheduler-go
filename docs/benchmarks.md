@@ -1,6 +1,6 @@
 # Benchmarks
 
-Every number here was produced by `make bench` (`go run -tags bench ./cmd/bench run`), 3 repetitions per point, reported as median (min–max). The raw report is reproduced below unchanged apart from ordering. These are numbers from a small 4-core VM with PostgreSQL in Docker on an overlay filesystem. Read them as relative, not as a ceiling.
+Every number here was produced by `make bench` (`go run -tags bench ./cmd/bench run`), 3 repetitions per point, reported as median (min to max). The raw report is reproduced below unchanged apart from ordering. These are numbers from a small 4-core VM with PostgreSQL in Docker on an overlay filesystem. Read them as relative, not as a ceiling.
 
 ## What the numbers say
 
@@ -38,83 +38,83 @@ The bench binary starts its own PostgreSQL 18 container and runs schedulerd and 
 
 ## E1 Throughput scaling
 
-One schedulerd, workers with 8 slots each, noop handler. Throughput is the drain rate of a 10000-job backlog. Dispatch delay is measured afterwards under an open-loop submit at half the measured throughput for 10 s. Median (min–max) of 3 runs.
+One schedulerd, workers with 8 slots each, noop handler. Throughput is the drain rate of a 10000-job backlog. Dispatch delay is measured afterwards under an open-loop submit at half the measured throughput for 10 s. Median (min to max) of 3 runs.
 
 | Workers | Jobs/s | Dispatch p50 | Dispatch p99 |
 |---|---|---|---|
-| 1 | 1796 (1746–1960) | 0.9 ms (0.6–1.0) | 4.1 ms (3.6–29.2) |
-| 4 | 2425 (2242–2471) | 1.1 ms (0.9–1.1) | 4.6 ms (3.6–5.1) |
-| 16 | 2790 (2513–3281) | 2.3 ms (2.0–2.9) | 7.8 ms (5.9–72.3) |
-| 64 | 2530 (2317–2741) | 2.3 ms (2.2–2.3) | 7.4 ms (6.4–7.5) |
+| 1 | 1796 (1746 to 1960) | 0.9 ms (0.6 to 1.0) | 4.1 ms (3.6 to 29.2) |
+| 4 | 2425 (2242 to 2471) | 1.1 ms (0.9 to 1.1) | 4.6 ms (3.6 to 5.1) |
+| 16 | 2790 (2513 to 3281) | 2.3 ms (2.0 to 2.9) | 7.8 ms (5.9 to 72.3) |
+| 64 | 2530 (2317 to 2741) | 2.3 ms (2.2 to 2.3) | 7.4 ms (6.4 to 7.5) |
 
 ## E2 Claim batching
 
-8 raw claim loops, each claiming `max_jobs = batch` and completing every job one RPC at a time. Jobs/s is the drain rate of a 10000-job backlog. DB CPU is the mean of `docker stats` samples for the PostgreSQL container during the drain (100% = one core). p99 dispatch delay is under a 500/s open-loop submit with the same loops polling every 5 ms when empty. Median (min–max) of 3 runs.
+8 raw claim loops, each claiming `max_jobs = batch` and completing every job one RPC at a time. Jobs/s is the drain rate of a 10000-job backlog. DB CPU is the mean of `docker stats` samples for the PostgreSQL container during the drain (100% = one core). p99 dispatch delay is under a 500/s open-loop submit with the same loops polling every 5 ms when empty. Median (min to max) of 3 runs.
 
 | Batch | Jobs/s | DB CPU | Dispatch p99 |
 |---|---|---|---|
-| 1 | 1750 (1596–1957) | 137% (132–153) | 8.3 ms (4.4–15.1) |
-| 10 | 3003 (2883–3039) | 116% (114–119) | 2.9 ms (2.5–3.0) |
-| 50 | 2984 (2837–3537) | 120% (111–151) | 2.8 ms (2.6–3.4) |
-| 200 | 2415 (799–2567) | 98% (47–120) | 6.4 ms (3.1–14.6) |
+| 1 | 1750 (1596 to 1957) | 137% (132 to 153) | 8.3 ms (4.4 to 15.1) |
+| 10 | 3003 (2883 to 3039) | 116% (114 to 119) | 2.9 ms (2.5 to 3.0) |
+| 50 | 2984 (2837 to 3537) | 120% (111 to 151) | 2.8 ms (2.6 to 3.4) |
+| 200 | 2415 (799 to 2567) | 98% (47 to 120) | 6.4 ms (3.1 to 14.6) |
 
 ## E3 Heartbeat batching
 
-400 running jobs spread over 4 workers, lease 3 s, so one heartbeat round per second. Measured over a 15 s window. DB writes/s is the delta of `tup_inserted + tup_updated + tup_deleted` in `pg_stat_database`. Median (min–max) of 3 runs.
+400 running jobs spread over 4 workers, lease 3 s, so one heartbeat round per second. Measured over a 15 s window. DB writes/s is the delta of `tup_inserted + tup_updated + tup_deleted` in `pg_stat_database`. Median (min to max) of 3 runs.
 
 | Mode | Heartbeat RPCs/s | DB writes/s | DB CPU |
 |---|---|---|---|
-| per-job | 373 (354–373) | 370 (370–373) | 22.6% (17.9–23.0) |
-| per-worker batch | 4 (4–4) | 433 (393–453) | 2.0% (1.8–3.0) |
+| per-job | 373 (354 to 373) | 370 (370 to 373) | 22.6% (17.9 to 23.0) |
+| per-worker batch | 4 (4 to 4) | 433 (393 to 453) | 2.0% (1.8 to 3.0) |
 
 ## E4 Lease length
 
-Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery is the time from the kill until the last of them is claimed again by a surviving worker (reaper interval 1 s). False expiries: lease expiries during a 20 s run of 2,000 jobs of 200 ms on 16 workers with 8 slots, with no faults injected. Median (min–max) of 3 runs.
+Recovery: 20 long jobs run on a worker subprocess that gets `kill -9`; recovery is the time from the kill until the last of them is claimed again by a surviving worker (reaper interval 1 s). False expiries: lease expiries during a 20 s run of 2,000 jobs of 200 ms on 16 workers with 8 slots, with no faults injected. Median (min to max) of 3 runs.
 
 | Lease | Recovery after kill -9 | False expiries under load |
 |---|---|---|
-| 5s | 4.1 s (4.0–4.2) | 0 (0–0) |
-| 15s | 14.1 s (14.0–14.1) | 0 (0–0) |
-| 30s | 29.6 s (29.6–29.6) | 0 (0–0) |
-| 1m0s | 59.3 s (59.2–60.0) | 0 (0–0) |
+| 5s | 4.1 s (4.0 to 4.2) | 0 (0 to 0) |
+| 15s | 14.1 s (14.0 to 14.1) | 0 (0 to 0) |
+| 30s | 29.6 s (29.6 to 29.6) | 0 (0 to 0) |
+| 1m0s | 59.3 s (59.2 to 60.0) | 0 (0 to 0) |
 
 ## E5 Scheduler fan-out
 
-16 workers with 8 slots each, round-robin across the schedulerd instances, each instance with its own 20-connection pool. Drain of a 10000-job noop backlog. Claim latency is the mean of `sched_claim_duration_seconds` across instances, as a proxy for row-lock contention. Median (min–max) of 3 runs.
+16 workers with 8 slots each, round-robin across the schedulerd instances, each instance with its own 20-connection pool. Drain of a 10000-job noop backlog. Claim latency is the mean of `sched_claim_duration_seconds` across instances, as a proxy for row-lock contention. Median (min to max) of 3 runs.
 
 | schedulerd instances | Jobs/s | Mean claim statement |
 |---|---|---|
-| 1 | 2764 (2724–2919) | 16.99 ms (15.92–17.44) |
-| 2 | 2370 (2367–2732) | 19.21 ms (16.82–19.39) |
-| 4 | 2165 (1951–2398) | 18.34 ms (16.83–21.98) |
+| 1 | 2764 (2724 to 2919) | 16.99 ms (15.92 to 17.44) |
+| 2 | 2370 (2367 to 2732) | 19.21 ms (16.82 to 19.39) |
+| 4 | 2165 (1951 to 2398) | 18.34 ms (16.83 to 21.98) |
 
 ## E7 Overload
 
-4 workers with 8 slots and a 20 ms sleep handler, so a nominal capacity of 1,600 jobs/s. Submits arrive open-loop at twice that for 20 s. Growth and completions are measured between t=2 s and t=17 s. Median (min–max) of 3 runs.
+4 workers with 8 slots and a 20 ms sleep handler, so a nominal capacity of 1,600 jobs/s. Submits arrive open-loop at twice that for 20 s. Growth and completions are measured between t=2 s and t=17 s. Median (min to max) of 3 runs.
 
 | Nominal capacity | Submit rate | Completions/s during overload | Ready-queue growth/s | Dispatch p99 of claimed jobs |
 |---|---|---|---|---|
-| 1600/s (1600–1600) | 3200/s | 1023 (1006–1035) | 2180 (2166–2195) | 13.50 s (13.50–13.56) |
+| 1600/s (1600 to 1600) | 3200/s | 1023 (1006 to 1035) | 2180 (2166 to 2195) | 13.50 s (13.50 to 13.56) |
 
 ## E9 Idle long-poll
 
-One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min–max) of 3 runs. These are the numbers for the current code, after the E8 change.
+One schedulerd, hub tick 250 ms, idle workers with 1 slot each long-polling with `wait = 30s`. DB statements/s is the delta of `pg_stat_statements.calls` over 10 s with an empty queue (it includes the background loops). Pool acquire is the mean of `db_pool_acquire_seconds` over the same 10 s window. Wake-up latency is the median dispatch delay of 20 jobs submitted 200 ms apart. Median (min to max) of 3 runs. These are the numbers for the current code, after the E8 change.
 
 | Idle workers | DB statements/s | Pool acquire (mean) | Wake-up latency p50 |
 |---|---|---|---|
-| 0 | 6.2 (6.2–6.5) | 36 µs (9–40) | n/a |
-| 16 | 10.3 (10.3–10.3) | 8 µs (8–12) | 1.3 ms (1.2–1.4) |
-| 64 | 10.3 (10.3–10.3) | 7 µs (7–10) | 1.6 ms (1.4–1.7) |
-| 256 | 10.3 (10.3–10.6) | 8 µs (7–15) | 1.6 ms (1.6–1.9) |
+| 0 | 6.2 (6.2 to 6.5) | 36 µs (9 to 40) | n/a |
+| 16 | 10.3 (10.3 to 10.3) | 8 µs (8 to 12) | 1.3 ms (1.2 to 1.4) |
+| 64 | 10.3 (10.3 to 10.3) | 7 µs (7 to 10) | 1.6 ms (1.4 to 1.7) |
+| 256 | 10.3 (10.3 to 10.6) | 8 µs (7 to 15) | 1.6 ms (1.6 to 1.9) |
 
 ## E10 Attempts table cost
 
-8 goroutines call the store's claim directly (batch 50) until a 20,000-job backlog is empty. No settlement, because the disabled build cannot settle. WAL bytes per job is the `pg_current_wal_lsn` delta divided by jobs claimed, after a CHECKPOINT. Median (min–max) of 3 runs.
+8 goroutines call the store's claim directly (batch 50) until a 20,000-job backlog is empty. No settlement, because the disabled build cannot settle. WAL bytes per job is the `pg_current_wal_lsn` delta divided by jobs claimed, after a CHECKPOINT. Median (min to max) of 3 runs.
 
 | Build | Claims/s | WAL bytes per claim |
 |---|---|---|
-| attempts row per claim (normal build) | 39733 (35856–40211) | 914 B (912–916) |
-| claim-time insert disabled (bench-only, breaks invariants) | 45527 (44870–48287) | 855 B (687–963) |
+| attempts row per claim (normal build) | 39733 (35856 to 40211) | 914 B (912 to 916) |
+| claim-time insert disabled (bench-only, breaks invariants) | 45527 (44870 to 48287) | 855 B (687 to 963) |
 
 ## E6 Soak
 
