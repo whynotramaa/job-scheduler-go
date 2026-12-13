@@ -81,7 +81,7 @@ Third, most applications already run PostgreSQL and already back it up and monit
 | Throughput ceiling | one PG node | very high | very high | very high |
 | Extra system to run | none | yes | yes, plus ZooKeeper or KRaft | managed |
 
-The cost is in the last-but-one row: PostgreSQL becomes the throughput ceiling. On our 4-core test machine one schedulerd peaked near 2,800 jobs per second (Part XIV). That is ten times what Larkspur needs on Black Friday, and it is a ceiling a Kafka cluster would laugh at. We accept it on purpose. The second cost is table bloat: every job row is updated several times, so autovacuum has real work to do, which Section 13 addresses.
+The cost is in the last-but-one row: PostgreSQL becomes the throughput ceiling. On our 4-core test machine one schedulerd peaked near 2,800 jobs per second (Part XIV). That is far more than a single retailer's background jobs need, and it is a ceiling a Kafka cluster would laugh at. We accept it on purpose. The second cost is table bloat: every job row is updated several times, so autovacuum has real work to do, which Section 13 addresses.
 
 :::warn Watch out
 "Postgres as a queue" has a bad reputation from naive implementations that `SELECT ... LIMIT 1` and then `UPDATE`, which lets two workers grab the same row, or that `LOCK TABLE`, which serialises every worker. The modern pattern is `FOR UPDATE SKIP LOCKED` (PostgreSQL 9.5, 2016), which lets many claimers take different rows without waiting on each other. Section 18 explains it in detail. If someone dismisses Postgres queues, ask which of the two old patterns they saw.
@@ -120,7 +120,7 @@ While the handler runs, the worker sends one batched heartbeat every 10 seconds,
 The handler returns. The worker calls `Complete(job_id=42, fence=1, result=...)`. One transaction sets the job to `succeeded` and the attempt to `succeeded`, but only if the job is still `running` at fence 1 (Section 27). Seven days later, the retention loop deletes the row, and its attempts go with it by cascade (Section 36).
 
 :::numbers Measured
-In the compose stack, one 200 ms `sleep` job went from submit (`17:01:29.417`) to claimed (`.418`) to settled (`.622`). Dispatch delay, the time from `run_at` to the claim, was about 1.2 ms. Under steady load in benchmark E1, median dispatch delay stayed between 0.9 and 2.3 ms on our 4-core machine.
+In the compose stack, a 200 ms `sleep` job is claimed within a couple of milliseconds of submission and settles right after the handler ends. Dispatch delay is the time from `run_at` to the claim. Under steady load in benchmark E1, median dispatch delay stayed between 0.9 and 2.3 ms on our 4-core machine.
 :::
 
 ## 7. Stateless servers, no leader

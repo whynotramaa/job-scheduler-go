@@ -19,14 +19,14 @@ The "subscribe before claiming" order is the classic fix for a lost wakeup. If y
 
 The hub is a small in-memory structure: a map from queue name to the set of waiting claimers. Each waiter owns a channel of capacity one. `Notify(queue)` does a non-blocking send to every waiter of that queue; if the channel already holds a signal, the new one is dropped. That makes signals **coalesced**: a burst of a thousand submits produces at most one pending wakeup per waiter, so each woken worker retries its claim once, not a thousand times.
 
-The hub is signalled by four things: local submits, reaper requeues (so a recovered job is picked up at once), the failure and release paths that return a job to `ready`, and a **ticker** that fires every 250 ms with ±20% jitter. As first built, the ticker woke every waiter on every queue; section 32 explains why that was too expensive and what it does now (it wakes only queues that have claimable work). The ticker exists for what in-process notification cannot see: jobs whose `run_at` arrives as time passes (a retry after its backoff, a scheduled slot), and jobs submitted on a *different* schedulerd instance, whose hub this process cannot hear.
+The hub is signalled by several things: local submits, the materializer when it inserts a scheduled job, reaper requeues (so a recovered job is picked up at once), the failure and release paths that return a job to `ready`, and a **ticker** that fires every 250 ms with ±20% jitter (so up to about 300 ms apart). As first built, the ticker woke every waiter on every queue; section 32 explains why that was too expensive and what it does now (it wakes only queues that have claimable work). The ticker exists for what in-process notification cannot see: jobs whose `run_at` arrives as time passes (a retry after its backoff, a scheduled slot), and jobs submitted on a *different* schedulerd instance, whose hub this process cannot hear.
 
 @fig hub | The hub's four signal sources and the waiters they wake. Local events are instant; the ticker is the safety net for time and for other instances, which bounds wake-up latency at about 250 ms worst case for those cases.
 
 On shutdown, `Close` makes every current and future wait return immediately with an empty response, so a draining server does not hold long-polls open for 30 seconds.
 
 :::numbers Measured
-Wake-up latency in E9 (median dispatch delay of 20 jobs submitted 200 ms apart to idle long-polling workers) was 1.4 ms with 16 idle workers, 1.4 ms with 64 and 1.6 ms with 256. That is the in-process path. A job submitted to a different schedulerd instance than the one the worker is waiting on would wait up to a tick (about 250 ms); we did not measure that case separately.
+Wake-up latency in E9 (median dispatch delay of 20 jobs submitted 200 ms apart to idle long-polling workers) was 1.3 ms with 16 idle workers, 1.6 ms with 64 and 1.6 ms with 256. That is the in-process path. A job submitted to a different schedulerd instance than the one the worker is waiting on would wait up to a tick (250 ms, plus up to 20% jitter); we did not measure that case separately.
 :::
 
 ## 32. The cost we found, and the fix
@@ -37,7 +37,7 @@ The design promises that idle workers "never poll the database in a tight loop".
 E9, median of 3, one schedulerd, hub tick 250 ms, empty queue, statements counted from `pg_stat_statements` over 10 s, including background loops. 0 idle workers: 6.2 statements/s (the background loops alone). 16 idle: 71.8. 64 idle: 268.6. 256 idle: 1,055.8. Subtract the baseline and divide: 4.1 statements per idle worker per second at every size. Mean pool acquire time over the window rose to 1,385 µs at 64 workers and 5,079 µs at 256, because a pool of 20 connections was serving about a thousand short statements per second.
 :::
 
-The fix (experiment E8) is small. On each tick the hub now asks the database one question for all queues that have waiters: for each of those queue names, does a claimable job exist right now? The answer is a single statement with an `EXISTS` per queue, served by an index-only scan on the partial `jobs_claim` index. Only queues that answered yes are notified. If that statement fails for any reason, the tick falls back to waking everyone, so a wake-up is never lost because the check broke.
+The fix (experiment E8) is small. On each tick the hub now asks the database one question for all queues that have waiters: for each of those queue names, does a claimable job exist right now? The answer is a single statement with an `EXISTS` per queue, which `EXPLAIN ANALYZE` showed us being served by an index-only scan on the partial `jobs_claim` index in about 0.06 ms (checked by hand once, no test asserts it). Only queues that answered yes are notified. If that statement fails for any reason, the tick falls back to waking everyone, so a wake-up is never lost because the check broke.
 
 @fig e9 | Experiment E9 and the E8 fix: database statements per second against the number of idle long-polling workers on one schedulerd. Before the fix the cost was proportional to the worker count. After it, the cost is flat.
 
@@ -94,7 +94,7 @@ Let the due slots be `s_k = next_fire_at + k × interval` for every `s_k ≤ now
 @fig policies | The three policies applied to the same five owed slots. Filled slots become jobs; empty ones are dropped. All three leave next_fire_at at 02:50.
 
 :::numbers Measured
-`TestMaterialize_Policies` creates three 10-second schedules (one per policy) with `max_catch_up = 5`. On time, each has 1 job. After the virtual clock jumps 95 seconds, a gap of 9 slots, `skip` still has 1 job (it creates nothing for a late gap), `fire_once` has 2 (one more, for the latest slot) and `catch_up` has 6 (the 5 most recent slots on top of the first). All three leave `next_fire_at` at the start plus 100 seconds. `TestMaterialize_Concurrent_NoDuplicateSlots` runs 8 goroutines over 20 schedules with 61 slots each and finds every `(schedule_id, fire_at)` exactly once.
+`TestMaterialize_Policies` creates three 10-second schedules (one per policy) with the server's `--max-catch-up` set to 5. On time, each has 1 job. After the virtual clock jumps 95 seconds, a gap of 9 slots, `skip` still has 1 job (it creates nothing for a late gap), `fire_once` has 2 (one more, for the latest slot) and `catch_up` has 6 (the 5 most recent slots on top of the first). All three leave `next_fire_at` at the start plus 100 seconds. `TestMaterialize_ConcurrentInstances_NoDuplicateSlots` runs 8 goroutines over 20 schedules with 61 slots each and asserts that exactly 1,220 jobs exist; the unique index on `(schedule_id, fire_at)` is what guarantees no slot appears twice.
 :::
 
 ## 35. Why concurrent materializers are safe

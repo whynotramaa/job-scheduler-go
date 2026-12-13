@@ -12,7 +12,7 @@ Two caveats are worth stating, because an interviewer will ask. First, the bench
 
 ## 62. The compose stack
 
-`make up` runs `docker compose up -d --build` and brings up eight containers. The point of the stack is that the dashboard is not an afterthought: it works on the first start with no clicking.
+`make up` runs `docker compose up -d --build` and brings up seven services. The point of the stack is that the dashboard is not an afterthought: it works on the first start with no clicking.
 
 @fig composemap | The compose stack. Workers dial both schedulerd instances, both instances share one PostgreSQL, and Prometheus scrapes all four processes for Grafana to draw.
 
@@ -26,7 +26,7 @@ Several choices in the file carry a reason.
 
 **Every published port is bound to `127.0.0.1`.** Nothing in the stack is reachable from outside the host by default. Grafana allows anonymous viewing and uses `admin` as the admin password, which is a demo convenience and the first thing to change anywhere real.
 
-A full stack run was verified by hand on this machine: all services came up, both schedulers answered `/readyz`, a submitted job settled, and the dashboard rendered live data. The failure test was `kill -9` on one worker under load. The database showed 9 expired attempts, the jobs were retried to success, and `jobctl check --terminal` reported that all invariants hold. That run is also how finding F-2 appeared: the dashboard's lease-expiry panel read zero while nine expiries had really happened, which section 48 explains.
+A full stack run was verified by hand on this machine: all services came up, both schedulers answered `/readyz`, a submitted job settled, and the dashboard rendered live data. The failure test was `kill -9` on one worker under load. The database showed 9 expired attempts, the jobs were retried to success, and `jobctl check --terminal` reported that all invariants hold. That run is also how finding F-2 appeared: the dashboard's lease-expiry panel read zero while nine expiries had really happened, which Section 46 explains.
 
 ## 63. CI, and an honest status
 
@@ -61,5 +61,5 @@ The compose stack is a demo. The list below is what we would change first, in th
 :::
 
 :::key In one breath
-One image holds every binary, built static on Alpine and run as an unprivileged user. `make up` starts eight containers: a health-checked PostgreSQL, two schedulers that migrate safely under an advisory lock, two workers with a stop grace longer than their own shutdown, and a provisioned Prometheus and Grafana, all bound to localhost. CI lints, checks generated code and wire compatibility, runs the e2e suite under the race detector, runs chaos smoke seeds and builds the image, and passes on GitHub's hosted runners, with a nightly sweep for wider chaos coverage that has not yet had a scheduled run. Passwords, TLS, authentication, a replicated database, backpressure and an image without the bench tool are what changes before real use.
+One image holds every binary, built static on Alpine and run as an unprivileged user. `make up` starts seven services: a health-checked PostgreSQL, two schedulers that migrate safely under an advisory lock, two workers with a stop grace longer than their own shutdown, and a provisioned Prometheus and Grafana, all bound to localhost. CI lints, checks generated code and wire compatibility, runs the e2e suite under the race detector, runs chaos smoke seeds and builds the image, and passes on GitHub's hosted runners, with a nightly sweep for wider chaos coverage that has not yet had a scheduled run. Passwords, TLS, authentication, a replicated database, backpressure and an image without the bench tool are what changes before real use.
 :::

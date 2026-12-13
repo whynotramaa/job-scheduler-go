@@ -4,7 +4,7 @@
 
 Larkspur's web app submits a receipt job and then waits for the answer. Suppose the answer is lost, because the network blinks. The app cannot tell whether the job exists. If it submits again, will the customer get two receipts? Retrying must be safe, so submission accepts an optional **idempotency key**: a string the caller chooses, here `order-9917`, that names the intent. Same key, same request, same job.
 
-Before any SQL runs, the server validates: `queue` and `kind` must match `^[a-z0-9_.-]{1,64}$`, the payload must be valid JSON within 256 KiB, and `max_attempts` must be between 1 and 100. Then one statement runs:
+Before any SQL runs, the server validates: `queue` and `kind` must match `^[a-z0-9_.-]{1,64}$`, the payload must be valid JSON within 256 KiB, and `max_attempts` must be between 1 and 100 (zero means "use the server default", which is 5). Then one statement runs:
 
 ```sql
 INSERT INTO jobs (queue, kind, payload, run_at, max_attempts, idempotency_key)
@@ -100,7 +100,7 @@ jobsched makes priority *structural* instead. A `Claim` carries an **ordered lis
 
 @fig priority | A worker with 5 free slots and ordered queues. It takes what it can from the first queue, then spends the remaining slots on the next. Each probe is one exact index seek on a single queue.
 
-The consequence is that every probe is an exact seek, at the price of coarse priority levels: you have as many priorities as you have queues, and one worker group has to agree on the order. After the loop, the server sorts the combined result by `(run_at, id)` so the response is consistently ordered. Batching matters too: a worker with 16 free slots asks for 16 jobs in one statement, not 16 statements.
+The consequence is that every probe is an exact seek, at the price of coarse priority levels: you have as many priorities as you have queues, and one worker group has to agree on the order. Within each queue the rows come back ordered by `(run_at, id)`, and the queues are probed in the order the worker listed them, so priority order is preserved. Batching matters too: a worker with 16 free slots asks for 16 jobs in one statement, not 16 statements.
 
 :::numbers Measured
 Benchmark E2 compared batch sizes at 8 concurrent claimers: batch 1 gave 1,750 jobs/s and 137% DB CPU; batch 10 gave 3,003 jobs/s and 116% CPU (1.7 times faster, using less database CPU); batch 50 gave 2,984 jobs/s; batch 200 dropped to 2,415 jobs/s with large run-to-run variation (799 to 2,567). Batching helps because each statement has a fixed cost (parse, plan, round trip, commit), but beyond about 10 to 50 the gain is gone and one claimer holding many locked rows starves the others.
@@ -219,7 +219,7 @@ What stops A? The `WHERE` clause of the settlement update: `WHERE id = 42 AND fe
 Be precise about what was prevented. A's handler ran to completion. If it sent an email, the email was sent. The system did not prevent double *execution*; it prevented double *recording*. That is exactly guarantee G2, and Section 3 explained why it is the honest limit.
 
 :::numbers Measured
-Test `TestComplete_StaleFenceAfterReap_Rejected` reproduces this with a virtual clock (advance 31 s, run the reaper, claim as B, complete as B, complete as A) and asserts `STALE_FENCE` for A. `TestSettle_SlowWorkerBeforeReap_Commits` covers the other edge: a worker that is only *slow*, whose lease has passed but whom the reaper has not yet reached, can still complete, because nobody else has claimed the job and the fence has not moved. In the 5,998-job kill test on the compose stack, the dashboard recorded 9 lease expiries after `SIGKILL` on one worker and every job still ended `succeeded`.
+Test `TestComplete_StaleFenceAfterReap_Rejected` reproduces this with a virtual clock (advance 31 s, run the reaper, claim as B, complete as B, complete as A) and asserts `STALE_FENCE` for A. `TestSettle_SlowWorkerBeforeReap_Commits` covers the other edge: a worker that is only *slow*, whose lease has passed but whom the reaper has not yet reached, can still complete, because nobody else has claimed the job and the fence has not moved. Finding F-2 in `docs/findings.md` records what went wrong the first time we killed a worker under load: the database showed 9 expired attempts while the dashboard showed none, because a lazily created counter has no earlier sample for `increase()` to compare against (Section 46). After the fix the dashboard counted the expiries and every job still ended `succeeded`.
 :::
 
 ## 26. The shared shape of a settlement
@@ -291,7 +291,7 @@ SET state = (CASE WHEN release_count >= $3 AND attempt >= max_attempts THEN 'dea
 ```
 
 :::numbers Measured
-`TestRelease_OverCap_ConsumesAttemptsAndDies` uses a release cap of 2 and `max_attempts = 2`, and asserts that releases past the cap consume attempts until the job lands in `dead`. In the manual stack test, `SIGTERM` on a worker mid-job produced a release that refunded the attempt.
+`TestRelease_OverCap_ConsumesAttemptsAndDies` uses a release cap of 2 and `max_attempts = 2`, and asserts that releases past the cap consume attempts until the job lands in `dead`. `TestWorker_Shutdown_ReleasesRunningJobs` covers the happy path: a worker told to stop mid-job releases the job and the attempt is refunded.
 :::
 
 ## 28. The lost response: the bug that created the attempts table

@@ -58,7 +58,7 @@ Section 32 told the story of E9 and E8: an idle long-polling worker cost about 4
 
 The last experiment prices the design's most controversial choice, the immutable `attempts` table that gets one insert per claim.
 
-@fig e10 | E10: eight goroutines claiming a 20,000-job backlog directly from the store. A bench-only build with the claim-time insert disabled is about 13% faster.
+@fig e10 | E10: eight goroutines claiming a 20,000-job backlog directly from the store. A bench-only build with the claim-time insert disabled reaches 14.6% more throughput, which means the insert costs about 12.7% of the throughput it is compared with.
 
 With the insert, the store does 39,733 claims per second. With a bench-only build that skips it (and therefore breaks several invariants, so it can never ship), 45,527. That is roughly 13% of raw claim throughput. We consider it cheap for what it buys: replay detection that stays correct after later attempts, plus invariants that become constraints. The WAL bytes per claim were too noisy to interpret: 914 B with the insert and 855 B without, but the disabled build's own range, 687 to 963 B, contains the normal build's value.
 
@@ -66,7 +66,7 @@ With the insert, the store does 39,733 claims per second. With a bench-only buil
 
 A benchmark section that lists only its wins is advertising. These are the gaps.
 
-The one-hour soak (experiment E6) was not completed. A two-minute dry run of the soak code worked, and showed dispatch p99 around 1 ms with the table growing as expected, but that is a smoke test of the experiment, not a result, so there are no sustained-load numbers for table bloat, autovacuum behaviour or index growth over time. We measured one PostgreSQL node on a small VM, so nothing here says how the design behaves with replication lag, a managed database with network latency to the scheduler, or many more cores. All jobs were no-ops or 20 ms and 200 ms sleeps, so real handlers with real variance are untested. And every experiment ran three times, which is enough to see wobble and not enough for a confidence interval.
+The one-hour soak (experiment E6) was not completed. The soak code has so far only had a short smoke run, which is a test of the experiment and not a result, so there are no sustained-load numbers for table bloat, autovacuum behaviour or index growth over time. We measured one PostgreSQL node on a small VM, so nothing here says how the design behaves with replication lag, a managed database with network latency to the scheduler, or many more cores. All jobs were no-ops or 20 ms and 200 ms sleeps, so real handlers with real variance are untested. And every experiment ran three times, which is enough to see wobble and not enough for a confidence interval.
 
 :::key In one breath
 PostgreSQL is the ceiling, at about 2,800 jobs per second on four shared cores. Batching the claim to 10 to 50 jobs gives 1.7 times the throughput of batch 1, and batching heartbeats per worker cuts RPCs about 90 times and database CPU about 11 times without reducing the rows written. Recovery after a crash equals the lease, with no false expiries at any lease length tested. More scheduler instances reduced throughput on this machine and buy availability only; at double load throughput falls to 64% of nominal and the queue grows without backpressure. The attempts row costs about 13% of raw claim throughput, and the hub ticker fix cut idle database load about 100 times. The soak, replication and real handlers were not measured.

@@ -8,6 +8,7 @@ x-scheduler: &scheduler
     postgres:
       condition: service_healthy
   restart: unless-stopped
+  stop_grace_period: 30s
   environment: &scheduler-env
     JOBSCHED_DATABASE_URL: postgres://postgres:postgres@postgres:5432/jobsched?sslmode=disable
     JOBSCHED_LISTEN: 0.0.0.0:7070

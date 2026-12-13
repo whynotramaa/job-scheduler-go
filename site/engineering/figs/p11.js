@@ -36,7 +36,7 @@ module.exports = {
 
   shutdownorder() {
     const d = new D(880, 250, 'shutdownorder');
-    const s = [['SIGTERM', 'root context cancelled'], ['HTTP listener', 'stop serving\n/readyz and /metrics'], ['hub.Close', 'long-polls return\nempty at once'], ['GracefulStop', 'drain in-flight RPCs,\n15 s, then Stop'], ['loops stop', 'errgroup ends'], ['pool.Close', 'process exits']];
+    const s = [['SIGTERM', 'root context cancelled'], ['gRPC health', 'NOT_SERVING,\nclients move away'], ['hub.Close', 'long-polls return\nempty at once'], ['GracefulStop', 'drain in-flight RPCs,\n15 s, then Stop'], ['loops stop', 'errgroup ends,\nHTTP server stops'], ['pool.Close', 'process exits']];
     s.forEach(([t, sub], i) => {
       const x = 14 + i * 144;
       d.box(x, 70, 128, 50, t, { accent: i === 2, bold: true, cls: 'sm' });

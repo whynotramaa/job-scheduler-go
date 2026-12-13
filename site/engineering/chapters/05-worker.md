@@ -56,7 +56,7 @@ When a handler returns, `execute` takes the worker's mutex and checks: if the jo
 Why drop a perfectly good result? Because after the local deadline the job may belong to someone else. Settling would, at best, be rejected as `STALE_FENCE` and, at worst, race a replacement worker for the same attempt. The server will notice the lost lease through the reaper and re-queue the job. Work is repeated; correctness is not at risk (G1 is at-least-once). The exception, from the previous section, is a handler that has already returned *before* its deadline: that settlement goes ahead, because the fence will arbitrate any late race.
 
 :::numbers Measured
-`TestWorker_LeaseLoss_CancelsAndNeverSettles` uses a virtual clock and a 3 s lease with `MaxAttempts = 1`, freezes heartbeats, lets the lease pass and asserts that the handler's context is cancelled and no settlement RPC is sent. The first version of that test failed because the job was re-claimed and the handler closed a channel twice; submitting with `MaxAttempts = 1` made the test deterministic (a test bug, not a library bug).
+`TestWorker_LeaseLoss_CancelsAndNeverSettles` uses a virtual clock and a 3 s lease with `MaxAttempts = 1`, advances the clock by a minute so the server-side reaper takes the lease away, and asserts that the handler's context is cancelled and no settlement RPC is sent.
 :::
 
 ## 41. Settling, retrying and shutting down

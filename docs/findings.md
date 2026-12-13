@@ -25,3 +25,16 @@ One entry per bug found while building and testing. The brief asks for bugs foun
 - **Root cause.** In `cmd/chaos/main.go`, the smoke loop recorded the seed as failed but discarded the error returned by `runOne`.
 - **Fix.** The loop now prints the error before recording the seed.
 - **Regression test.** None automated. The failure mode needs a missing Docker daemon.
+
+## Verification runs
+
+Chaos smoke, `JOBSCHED_CHAOS=1 JOBSCHED_CHAOS_SEEDS="1 2 3" go test -count=1 -v ./test/chaos/`, 85.6 s, all invariants held:
+
+| Run | Faults | Jobs terminal | Stale rejects | Replays | Violations |
+|---|---|---|---|---|---|
+| smoke seed 1 | 12 | 170 / 170 | 4 | 9 | 0 |
+| smoke seed 2 | 8 | 172 / 172 | 5 | 14 | 0 |
+| smoke seed 3 | 9 | 170 / 170 | 13 | 5 | 0 |
+| regression seed 2 | 8 | 172 / 172 | 4 | 22 | 0 |
+
+Job totals exceed the configured 150 because the harness also runs a one-second `chaos-tick` schedule.

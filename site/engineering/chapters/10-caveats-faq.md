@@ -30,7 +30,7 @@
 
 **Under READ COMMITTED a row can change under you.** If a concurrent transaction updates a row between the moment you find it and the moment you lock it, PostgreSQL re-checks your `WHERE` against the new version (the mechanism is often called EvalPlanQual). That is why the settle statements put the fence check in the `WHERE` clause: a stale settle simply matches zero rows.
 
-**A partial index only helps a query whose predicate implies the index's.** `jobs_claim` indexes `(queue, run_at, id)` only for rows with `state = 'ready'`, so it stays small however many finished jobs exist. A query that forgets the `state = 'ready'` condition cannot use it. We assert this in a test with `EXPLAIN` and in the hub's readiness query, which the planner served with an index-only scan.
+**A partial index only helps a query whose predicate implies the index's.** `jobs_claim` indexes `(queue, run_at, id)` only for rows with `state = 'ready'`, so it stays small however many finished jobs exist. A query that forgets the `state = 'ready'` condition cannot use it. We checked this by hand with `EXPLAIN`, including for the hub's readiness query, which the planner served with an index-only scan; no test asserts it.
 
 **`now()` is the transaction's start time, not the current instant.** For a lease that must be correct to the millisecond, that distinction matters; the store passes an explicit time from an injected clock when tests need control, and falls back to `now()` otherwise.
 
@@ -38,7 +38,7 @@
 
 **Long transactions and idle-in-transaction connections hurt everyone.** They hold back vacuum and keep locks. The pools set a `statement_timeout` and an `idle_in_transaction_session_timeout` so a stuck client cannot hold a row forever.
 
-**Do not poll with a held connection.** A long-poll that waited inside a transaction would pin one connection per idle worker. The claim holds a connection only for the two short statements and releases it before waiting, which is why 256 idle workers do not need 256 connections.
+**Do not poll with a held connection.** A long-poll that waited inside a transaction would pin one connection per idle worker. The claim holds a connection only for one short statement per queue and releases it before waiting, which is why 256 idle workers do not need 256 connections.
 
 **Dead rows are the price of a queue in a table.** Every claim, heartbeat and settle updates a row, leaving a dead version that autovacuum must clean. This is the part of the design we most want soak data for, and the one-hour soak was not completed, so we cannot give you a figure here.
 
@@ -52,7 +52,7 @@
 
 **Return machine-readable errors.** Handlers attach an `ErrorInfo` with a reason string (for example `STALE_FENCE`), so a worker branches on a code instead of parsing a message.
 
-**Docker: PID 1 must handle signals.** The services use the exec form of `command`, so the Go binary is process 1 and receives `SIGTERM` directly, which is what graceful shutdown needs. A shell wrapper would swallow it. Match the stop timeout to the application's grace: a worker needs a 20 s grace to release jobs, so compose gives it 30 s before Docker sends `SIGKILL`.
+**Docker: PID 1 must handle signals.** The services use the exec form of `command`, so the Go binary is process 1 and receives `SIGTERM` directly, which is what graceful shutdown needs. A shell wrapper would swallow it. Match the stop timeout to the application's grace: a worker needs a 20 s grace to release jobs, and schedulerd drains for up to 15 s, so compose gives both 30 s before Docker sends `SIGKILL` (Docker's default of 10 s would cut the scheduler's drain short).
 
 **Docker: `depends_on` waits for start, not readiness, unless you add a health check.** Postgres has one, and the schedulers wait for it to be healthy.
 
@@ -148,7 +148,7 @@ Both return a job to `ready`. A release is the worker saying "I could not finish
 
 **Q17. Why long-poll instead of having workers poll quickly?**
 
-Quick polling spends database statements to learn nothing most of the time. A long-poll holds one request open on the server and answers the moment work arrives, so idle cost is near zero and latency is about a millisecond in-process (1.4 to 1.6 ms in E9).
+Quick polling spends database statements to learn nothing most of the time. A long-poll holds one request open on the server and answers the moment work arrives, so idle cost is near zero and latency is about a millisecond in-process (1.3 to 1.6 ms in E9).
 
 **Q18. What is a lost wakeup, and how do you prevent it?**
 
