@@ -43,6 +43,41 @@ func TestComplete_StaleFenceAfterReap_Rejected(t *testing.T) {
 	e.checkInvariants()
 }
 
+// The stale worker settles while the replacement still holds the job, so only the fence can reject it.
+func TestSettle_StaleFenceWhileReplacementRunning_Rejected(t *testing.T) {
+	cases := []struct {
+		name   string
+		settle func(e *env, r *jobschedv1.JobRef) (bool, error)
+	}{
+		{"Complete", func(e *env, r *jobschedv1.JobRef) (bool, error) { return e.complete("A", r) }},
+		{"Fail", func(e *env, r *jobschedv1.JobRef) (bool, error) { return e.fail("A", r, false) }},
+		{"Release", func(e *env, r *jobschedv1.JobRef) (bool, error) { return e.release("A", r) }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, options{virtualClock: true})
+			job := e.submit(&jobschedv1.SubmitJobRequest{})
+			a := e.claim("A", 1)[0]
+			e.advance(31 * time.Second)
+			b := e.claim("B", 1)[0]
+
+			_, err := c.settle(e, ref(a.GetId(), a.GetFence()))
+			wantReason(t, err, codes.FailedPrecondition, "STALE_FENCE")
+
+			got := e.get(job.GetId())
+			if got.GetJob().GetState() != jobschedv1.JobState_JOB_STATE_RUNNING || got.GetJob().GetFence() != b.GetFence() {
+				t.Fatalf("job after stale settle = %v", got.GetJob())
+			}
+			replayed, err := e.complete("B", ref(b.GetId(), b.GetFence()))
+			wantOK(t, replayed, err, false)
+			if o := outcomes(e.get(job.GetId())); !slices.Equal(o, []jobschedv1.AttemptOutcome{oExpired, oSucceeded}) {
+				t.Fatalf("outcomes = %v", o)
+			}
+			e.checkInvariants()
+		})
+	}
+}
+
 func TestSettle_RetryAfterLostResponse_IsReplay(t *testing.T) {
 	cases := []struct {
 		name    string

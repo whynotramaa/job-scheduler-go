@@ -48,7 +48,7 @@ func load(ctx context.Context, addr, queue, kind string, rate float64, d time.Du
 			_, err := client.SubmitJob(cctx, &jobschedv1.SubmitJobRequest{Queue: queue, Kind: kind, Payload: payload})
 			cancel()
 			if err != nil {
-				if ctx.Err() != nil {
+				if dl, ok := ctx.Deadline(); ctx.Err() != nil || (ok && !time.Now().Before(dl)) {
 					continue
 				}
 				failed++

@@ -45,8 +45,12 @@ Three bugs were injected into a local, uncommitted build and run through the cha
 
 | Injected bug | Result |
 |---|---|
-| `Complete` ignores the fence | Not caught: 0 violations across smoke seeds 1 to 5 and 12 random sweep seeds. Either the stale-completion window is too narrow for 15 s runs or I1 to I10 do not see it. Not investigated further. |
+| `Complete` ignores the fence | Not caught by chaos (0 violations across smoke seeds 1 to 5 and 12 random sweep seeds) and not caught by the e2e suite. The existing stale-fence test finished the replacement first, so the job was already `succeeded`. Added `TestSettle_StaleFenceWhileReplacementRunning_Rejected` (Complete, Fail, Release while the replacement is `running`); it fails on the broken build and passes on the real one. |
 | Reaper kills a job on its first expiry | Not caught: no invariant requires `dead` only after attempts are exhausted. |
 | Reaper requeues expired jobs one day ahead | Caught by I1 (22 jobs stuck in `ready` on smoke seed 2). |
 
 Shrinking the third: 8 events, 150 jobs, 885 ms per job reduced to 1 event (`pause_pg` for about 3 s), 37 jobs, 27 ms per job, reproducing 3 of 3. Run with `--settle 8s --replays 3`; with the defaults a failing replay waits the full 60 s settle window and 20 replays take about 26 minutes.
+
+## F-4: load generator counted one failure per run
+
+`jobsched-bench load` reported exactly one failed submit at the end of every run (`DeadlineExceeded`), including runs with no faults. The request in flight when the run's deadline arrived could return before the parent context reported done, so it was counted. Found while running the quickstart against a fresh clone. The scheduler was not involved; fixed in `cmd/bench/load.go` by also treating a failure after the deadline as the end of the run.
